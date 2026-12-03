@@ -47,7 +47,6 @@ ROW_PATTERNS: list[tuple[str, str]] = [
     ("power",          r"power"),
     ("sec",            r"specific\s*energy"),
     ("beta",           r"polari[sz]ation"),
-    ("membrane_age",   r"membrane\s*age"),
 ]
 
 # Parameters block at the bottom of the sheet (label in col B, value in col C).
@@ -97,11 +96,6 @@ class Experiment:
     def feed_temperature(self):
         return self.raw.get("feed_temp")
 
-    @property
-    def membrane_age(self):
-        """Age of the installed element in years — optional row 'Membrane age'
-        in the workbook (the element changes between campaigns). None if absent."""
-        return self.raw.get("membrane_age")
 
 
 @dataclass

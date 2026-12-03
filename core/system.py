@@ -23,18 +23,18 @@ discharge, "HP discharge PG") and the brine gauge (at the brine strainer). The
 element itself accounts for at most 1 bar of it (ESS: 15 psi max per element);
 the rest is piping, fittings and the strainer.
 
-The membrane's net driving pressure is the CH9 expression (p. 250, item 2)
+The membrane's net driving pressure is the IWA 2021 expression (p. 250, item 2)
 
     NDP = P_feed − ΔP/2 − Δπ_avg − P_perm
 
-with the MEASURED ΔP_gauges in place of the 0.2 bar that CH9 assumes per
+with the MEASURED ΔP_gauges in place of the 0.2 bar that IWA 2021 assumes per
 element (p. 251, "Assumed head loss per element"). The membrane block keeps its
 own ΔPe = 0.2 inside NDP, so it is handed P_in = P − (ΔP_gauges − ΔPe)/2, which
 makes P_in − ΔPe/2 = P − ΔP_gauges/2 exactly. No other number is involved.
 
-The pump flow depends on the outlet pressure (internal leakage), so the feed
-flow is solved together with P. The installed element is 5 years old: the
-membrane is run with the plant salt-passage factor (core/membrane.py).
+The pump flow is set by the speed alone (manufacturer flow–speed line,
+core/pump.py). The installed element is new: the membrane runs at its
+standard-test permeabilities.
 
 Raise K (close the valve) -> higher P -> more permeate -> higher recovery.
 """
@@ -68,12 +68,14 @@ P_MIN, P_MAX = 0.1, 82.7         # search bounds (bar); 82.7 = membrane max
 
 
 def feed_flow(frequency_hz: float, pressure: float) -> float:
-    """Feed flow the PD pump delivers at this outlet pressure (core/pump.py)."""
-    return pump.nominal_flow(pump.rpm_from_frequency(frequency_hz), pressure)
+    """Feed flow the PD pump delivers (manufacturer line, core/pump.py). The
+    pressure argument is kept for the solver's call; the line has no pressure
+    effect."""
+    return pump.nominal_flow(pump.rpm_from_frequency(frequency_hz))
 
 
 def membrane_inlet_pressure(P: float) -> float:
-    """Pressure handed to the membrane block so that its NDP is the CH9 form
+    """Pressure handed to the membrane block so that its NDP is the IWA 2021 form
     (p. 250) with the measured ΔP_gauges instead of the assumed 0.2 bar (p. 251):
 
         P_in − ΔPe/2 = P − ΔP_gauges/2   →   P_in = P − (ΔP_gauges − ΔPe)/2
@@ -124,12 +126,10 @@ class SystemResult:
 
 def simulate(frequency_hz: float, valve_resistance: float, feed_tds: float,
              temperature: float, suction: float = 3.0,
-             salt_passage: float | None = None,
-             membrane_age: float | None = None) -> SystemResult:
-    """Solve the coupled plant. The installed membrane's salt passage comes from
-    `membrane_age` (years, from the plant records; None = default age), unless a
-    `salt_passage` multiplier is given directly."""
-    sp = membrane.salt_passage_for_age(membrane_age) if salt_passage is None else salt_passage
+             salt_passage: float = 1.0) -> SystemResult:
+    """Solve the coupled plant. The element is new, so `salt_passage` = 1.0
+    (Ks at its standard-test value); the argument is kept for what-if runs."""
+    sp = salt_passage
 
     def res(P):
         return _state(P, valve_resistance, feed_tds, temperature, frequency_hz,
@@ -158,7 +158,7 @@ def simulate(frequency_hz: float, valve_resistance: float, feed_tds: float,
     _, mr, qb, vr, q_feed = _state(P, valve_resistance, feed_tds, temperature,
                                    frequency_hz, sp)
     p_in = membrane_inlet_pressure(P)
-    pw = pump.flow_worked(frequency_hz, P)
+    pw = pump.flow_worked(frequency_hz)
     power = pump.shaft_power(q_feed, P)
     qp = mr.permeate_flow
     recovery = (qp / q_feed) if q_feed > 0 else 0.0
@@ -167,10 +167,9 @@ def simulate(frequency_hz: float, valve_resistance: float, feed_tds: float,
 
     worked = {
         "rpm": pw["rpm"],
-        "leak": pw["leak"],
         "qfeed": pw["flow"].replace("Q =", r"Q_{feed} =", 1),
         "p_mem": (rf"NDP = P_{{feed}} - \tfrac{{\Delta P_{{gauges}}}}{{2}} - \Delta\pi - P_p"
-                  rf"\quad(\text{{CH9 p.250, measured }}\Delta P = {DP_GAUGES:.2f}\ \mathrm{{bar}}"
+                  rf"\quad(\text{{IWA 2021 p.250, measured }}\Delta P = {DP_GAUGES:.2f}\ \mathrm{{bar}}"
                   rf"\text{{ instead of the assumed 0.2}})\ \Rightarrow\ "
                   rf"P_{{feed}} - \tfrac{{\Delta P_{{gauges}}}}{{2}} = {P:.2f} - {DP_GAUGES/2:.2f}"
                   rf" = {P - DP_GAUGES/2:.2f}\ \mathrm{{bar}}"),

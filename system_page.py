@@ -147,7 +147,7 @@ def _assumptions():
             "curve or cavitation model is assumed.\n"
             f"- **Gauge-to-gauge loss ΔP_gauges = {S.DP_GAUGES:.2f} bar** — measured median "
             "of Exp 1–9, between the pump-discharge gauge and the brine-strainer gauge.\n"
-            "- **Pump, membrane and valve** use the catalogue / CH9 values and the measured "
+            "- **Pump, membrane and valve** use the catalogue / IWA 2021 values and the measured "
             "valve resistance; nothing is fitted to the plant data.\n"
             "- Feed salinity and temperature come from your readings; feed salinity is a grab "
             "sample.\n"

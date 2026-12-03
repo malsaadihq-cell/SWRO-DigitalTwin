@@ -1,6 +1,6 @@
-"""Membrane block as CH9 / report Chapter 3 Steps 1–7.
+"""Membrane block as IWA 2021 / report Chapter 4 Steps 1–7.
 
-Reference values are the report's Tables 3.4–3.9 (rounded as printed).
+Reference values are the report's membrane tables (rounded as printed).
 Where the report states no tolerance, ±1 % is used — the report rounds
 to 2–3 significant figures.
 """

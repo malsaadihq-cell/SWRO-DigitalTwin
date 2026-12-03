@@ -103,10 +103,10 @@ def _parse(data: bytes):
 
 
 @st.cache_data(show_spinner="Solving the coupled plant…")
-def _solve(freq: float, k: float, tds: float, temp: float, age: float):
-    r = S.simulate(freq, k, tds, temp, membrane_age=age)
-    # the membrane result at the solved point (element inlet pressure, plant
-    # salt passage) comes with the system result, so its CH9 working can be shown
+def _solve(freq: float, k: float, tds: float, temp: float):
+    r = S.simulate(freq, k, tds, temp)
+    # the membrane result at the solved point (element inlet pressure) comes
+    # with the system result, so its IWA 2021 working can be shown
     vr = valve.simulate(k, r.brine_flow)
     return r, r.membrane, vr
 
@@ -148,7 +148,7 @@ def _sim_values(r, mr) -> dict:
 # ---------------------------------------------------------------------------
 # 3 — inputs
 # ---------------------------------------------------------------------------
-def _inputs(e: X.Experiment, age: float, age_from_sheet: bool) -> None:
+def _inputs(e: X.Experiment) -> None:
     def kv(k, v, u):
         return f'<div class="fx-kv"><span class="k">{k}</span><span class="v">{v}<small>{u}</small></span></div>'
 
@@ -167,11 +167,6 @@ def _inputs(e: X.Experiment, age: float, age_from_sheet: bool) -> None:
         f'<p class="sub">Also from {e.label}; they enter the membrane model.</p>'
         + kv("Feed salinity (TDS)", _fmt(e.feed_tds, 0), "mg/L")
         + kv("Feed temperature", _fmt(e.feed_temperature, 1), "°C")
-        + kv("Membrane age", f"{age:g}", "years")
-        + ('<p class="sub" style="margin:0">Membrane age from the workbook.</p>'
-           if age_from_sheet else
-           '<p class="sub" style="margin:0">Membrane age not in the workbook — value entered '
-           'above (from the plant records).</p>')
         + '</div>'
     )
     mp = membrane.PARAMS
@@ -181,11 +176,12 @@ def _inputs(e: X.Experiment, age: float, age_from_sheet: bool) -> None:
         + kv("Feed − brine gauge ΔP", f"{S.DP_GAUGES:.2f}", "bar")
         + '<p class="sub" style="margin:0 0 .3rem">Measured: median of the first campaign '
           '(Exp 1–9)</p>'
-        + kv("Min. salt rejection, new element", f"{mp['SR_min'].value*100:.1f}", "%")
-        + '<p class="sub" style="margin:0 0 .3rem">SWC4 MAX spec sheet; CH9 p. 247, 259</p>'
-        + kv("Salt-passage increase", f"{mp['sp_increase'].value*100:.0f}", "% / year")
-        + '<p class="sub" style="margin:0 0 .3rem">CH9 Table 4 p. 248 — Hydranautics, '
-          'surface intake</p>'
+        + kv("Salt rejection, new element", f"{mp['SR'].value*100:.1f}", "%")
+        + '<p class="sub" style="margin:0 0 .3rem">SWC4 MAX spec sheet (standard test) — '
+          'the installed element is new</p>'
+        + kv("Pump flow at 1500 rpm", f"{pump.v('rated_flow'):.1f}", "m³/h")
+        + '<p class="sub" style="margin:0 0 .3rem">Danfoss manual pp. 24–25 — '
+          'manufacturer flow–speed line</p>'
         + '</div>'
     )
     cards = drive + cond + (fixed if SHOW_MODEL_DEFAULTS else "")
@@ -237,7 +233,7 @@ def _comparison(sim: dict, lab: dict) -> None:
 # ---------------------------------------------------------------------------
 # 5 — equations
 # ---------------------------------------------------------------------------
-def _equations(r, mr, vr, age: float) -> dict:
+def _equations(r, mr, vr) -> dict:
     sw, s5, s6 = r.worked, mr.step_worked.get("step5", {}), mr.step_worked.get("step6", {})
     P = r.operating_pressure
     cf = pump.v("calc_factor")
@@ -261,32 +257,29 @@ def _equations(r, mr, vr, age: float) -> dict:
             "brine pressure, so this value tracks the lab figure by construction.",
             pick(vr.worked, "dp") + pick(sw, "brine_p")),
         "feed_flow": (
-            "Positive-displacement pump (Danfoss data): geometric flow at the slipped shaft "
-            "speed, less the internal leakage that grows with the outlet pressure.",
-            pick(sw, "rpm", "leak", "qfeed")),
+            "Positive-displacement pump: manufacturer flow–speed line (Danfoss pp. 24–25) "
+            "at the shaft speed of the 4-pole motor; leakage is inside that line.",
+            pick(sw, "rpm", "qfeed")),
         "permeate_flow": (
-            "CH9 Step 5 at the element inlet pressure: water permeability at T, net driving "
+            "IWA 2021 Step 5 at the element inlet pressure: water permeability at T, net driving "
             "pressure, flux, then permeate flow.",
             pick(sw, "p_mem") + pick(s5, "kwT", "ndp", "flux", "qp")),
         "brine_flow": (
             "Mass balance on the element.",
             pick(sw, "balance") + pick(s5, "qc")),
         "recovery": ("Permeate over feed.", pick(sw, "recovery")),
-        "flux": ("CH9 Step 5 — solution-diffusion water flux.", pick(s5, "kwT", "ndp", "flux")),
+        "flux": ("IWA 2021 Step 5 — solution-diffusion water flux.", pick(s5, "kwT", "ndp", "flux")),
         "permeate_tds": (
-            f"CH9 Step 6, flux-effect form: salt permeability Ks(T) of the installed element "
-            f"({age:g} years: ESS minimum rejection 99.7 %, aged 7 %/yr — CH9 Table 4 p. 248) "
-            f"diluted by the flux J. Water permeability Kw is not aged: cleaning restores it, "
-            f"while the salt-passage increase is not recovered.",
-            [membrane.plant_salt_passage(age)["worked"][k] for k in ("ksmin", "ksplant", "factor")]
-            + pick(s6, "ksT", "cp_flux")),
-        "brine_tds": ("CH9 Step 5 — concentration build-up at the solved recovery.",
+            "IWA 2021 Step 6, flux-effect form: salt permeability Ks(T) of the new element "
+            "(standard-test value) diluted by the flux J.",
+            pick(s6, "ksT", "cp_flux")),
+        "brine_tds": ("IWA 2021 Step 5 — concentration build-up at the solved recovery.",
                       pick(s5, "cc")),
-        "rejection": ("CH9 Step 6.", pick(s6, "cp_flux", "rej")),
+        "rejection": ("IWA 2021 Step 6.", pick(s6, "cp_flux", "rej")),
         "power": ("Danfoss absorbed-power equation at the solved pressure "
                   "(calc-factor includes pump efficiency).", [power_tex]),
         "sec": ("Shaft power per m³ of permeate.", pick(sw, "sec")),
-        "beta": ("CH9 Step 5 — concentration-polarisation factor.", pick(s5, "qc", "beta")),
+        "beta": ("IWA 2021 Step 5 — concentration-polarisation factor.", pick(s5, "qc", "beta")),
     }
 
 
@@ -329,8 +322,7 @@ def _validity(e: X.Experiment, r, mr, lab) -> None:
             f"**Low driving pressure ({mr.ndp:.1f} bar).** The feed pressure is only "
             f"{r.operating_pressure - p_star:.1f} bar above the ≈ {p_star:.1f} bar osmotic "
             f"threshold, so a small error in pressure or salinity makes a large relative "
-            f"error in permeate flow and quality. In the runs so far, every run below about "
-            f"{LOW_NDP_BAR:.0f} bar showed permeate errors of +50 % or more.")
+            f"error in permeate flow and quality.")
     q_lab = lab["feed_flow"].value
     q_geo = pump.theoretical_flow(pump.rpm_from_frequency(e.frequency))
     if q_lab and q_lab > q_geo:
@@ -348,28 +340,28 @@ def _limitations() -> None:
         "back-pressure, the feed pressure falls toward the osmotic pressure "
         "(≈ 32 bar at ≈ 37,000 mg/L), and the model predicts no permeate while the real "
         "element still makes a little. For the plant's typical feed (≈ 37,250 mg/L, 29 °C) "
-        "this happens below K ≈ 0.135 at 60 Hz and K ≈ 0.16 at 55 Hz (Exp 2 of the first "
+        "this happens below K ≈ 0.16 at 60 Hz and K ≈ 0.19 at 55 Hz (Exp 2 of the first "
         "campaign: K = 0.106). Saltier or colder feed raises the threshold.\n"
-        "- **Near that threshold the errors are large** — Exp 3 and Exp 8 (net driving "
-        "pressure 5–8 bar) over-predict permeate by 50–75 %. The model is reliable only "
-        "well above the osmotic pressure.\n"
+        "- **Near that threshold the errors are large** — at a net driving pressure of a "
+        "few bar, a small error in pressure or salinity changes the permeate flow and "
+        "quality a lot. The model is reliable only well above the osmotic pressure.\n"
         "- **K is taken from the same run.** The valve enters by its measured resistance, "
         "so the brine-pressure row is not an independent test, and the feed-pressure "
         "prediction leans on it. A true test of the valve law needs K from one run used to "
         "predict another at a different frequency with the hand-wheel untouched.\n"
-        "- **Pump above its rated speed.** The plant runs at ≈ 1630–1780 rpm; the Danfoss "
-        "data stop at 1500 rpm, so the pump flow is an extrapolation, and the leakage term "
-        "is an assumption fixed by one rated point.\n"
+        "- **Pump above its rated speed.** The plant runs at 60 Hz (≈ 1780 rpm; 55 Hz "
+        "≈ 1630 rpm in the frequency tests); the Danfoss line stops at 1500 rpm, so the "
+        "pump flow is an extrapolation of that line. Shaft speed is not measured.\n"
         "- **Fixed gauge loss.** ΔP = 4.48 bar is the median of the first campaign; the "
         "measured value varies from run to run (3.5–8.6 bar), which shifts the predicted "
         "pressure.\n"
-        "- **Membrane condition is assumed, not measured.** Salt permeability is aged "
-        "7 %/yr for the entered age (CH9 Table 4); the age is not yet confirmed, and the "
-        "permeate TDS is very sensitive to it. Water permeability is kept at catalogue.\n"
+        "- **Membrane at catalogue values.** The element is new; Kw and Ks are the "
+        "standard-test values, not calibrated to this element (the spec sheet allows "
+        "±15 % between elements). The permeate TDS is very sensitive to Ks.\n"
         "- **Salinity from conductivity.** TDS = EC × k with fixed k (0.66 feed and brine, "
         "0.50 permeate); errors in k pass straight into the osmotic pressure and the "
         "permeate TDS.\n"
-        "- **Simplified membrane physics** (CH9): one lumped element, osmotic pressure by "
+        "- **Simplified membrane physics** (IWA 2021): one lumped element, osmotic pressure by "
         "the 0.8 bar / 1000 mg/L rule, polarisation reported but not added to the osmotic "
         "pressure, steady state only.\n"
         "- **Lab-side derived values.** Feed flow, recovery and flux on the lab side are "
@@ -386,7 +378,7 @@ def _full_steps(mr) -> None:
               "step5": "Step 5 — flows, recovery, β (iterated)",
               "step6": "Step 6 — permeate quality",
               "step7": "Step 7 — cross-flow velocity"}
-    with st.expander("Full membrane working — CH9 Steps 1–7 at the solved pressure"):
+    with st.expander("Full membrane working — IWA 2021 Steps 1–7 at the solved pressure"):
         st.caption("Steps 1, 2 and 4 are design relations shown at the solved point; "
                    "Steps 5–7 are what the model solves.")
         for k, t in titles.items():
@@ -437,20 +429,13 @@ def render(controls: dict | None = None, feed: dict | None = None) -> None:
 
     # 3 — inputs
     _step(3, f"Simulation inputs for {e.label}")
-    age_from_sheet = e.membrane_age is not None
-    if age_from_sheet:
-        age = e.membrane_age
-    else:
-        age = st.number_input(
-            "Membrane age (years) — not in the workbook; enter it from the plant records",
-            min_value=0.0, max_value=20.0, value=float(membrane.p("age")), step=0.5)
-    _inputs(e, age, age_from_sheet)
+    _inputs(e)
     if not all(_ok(x) for x in (e.frequency, e.valve_resistance, e.feed_tds, e.feed_temperature)):
         st.error(f"{e.label} is missing an input (frequency, brine pressure / flow, feed TDS "
                  "or temperature), so it cannot be simulated.")
         return
 
-    r, mr, vr = _solve(e.frequency, e.valve_resistance, e.feed_tds, e.feed_temperature, age)
+    r, mr, vr = _solve(e.frequency, e.valve_resistance, e.feed_tds, e.feed_temperature)
     if not r.converged:
         st.info("The solver found no pressure balance inside 0.1–82.7 bar for these "
                 "inputs; the values below are at the nearest bound.")
@@ -470,7 +455,7 @@ def render(controls: dict | None = None, feed: dict | None = None) -> None:
     # 5 — equations
     _step(5, "How each simulated value was calculated")
     st.caption(f"Every line is the model's own equation with {e.label}'s numbers substituted.")
-    _equation_section(_equations(r, mr, vr, age), lab)
+    _equation_section(_equations(r, mr, vr), lab)
     st.markdown("")
     _full_steps(mr)
 

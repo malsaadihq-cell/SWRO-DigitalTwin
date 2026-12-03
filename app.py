@@ -78,7 +78,7 @@ MODES = {
         charts=["flux_vs_p", "rej_vs_p"],
         note="Drive the element with a feed pressure directly; the pump is out of the "
              "loop here. Feed TDS, temperature and flow come from the feed conditions "
-             "below; the membrane age sets the installed element's salt passage.",
+             "below. The installed element is new (catalogue permeabilities).",
     ),
     "Valve only": dict(
         controls=["valve_resistance", "brine_flow"],
@@ -204,11 +204,6 @@ def sidebar() -> tuple[str, dict, dict]:
             temperature=st.sidebar.number_input("Feed temperature (°C)", value=29.0, step=0.5),
             feed_flow=st.sidebar.number_input("Feed flow (m³/h)", value=14.1, step=0.1),
         )
-        if mode == "Membrane only":
-            feed["membrane_age"] = st.sidebar.number_input(
-                "Membrane age (years)", min_value=0.0, max_value=20.0, value=5.0, step=0.5,
-                help="Age of the installed element, from the plant records. It sets the "
-                     "salt passage (CH9 Table 4); it is not a tuning knob.")
         st.sidebar.caption("Defaults are the medians of the plant's own runs; replace them "
                            "with your on-site readings.")
 

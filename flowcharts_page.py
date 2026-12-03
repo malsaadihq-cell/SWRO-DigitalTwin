@@ -25,32 +25,24 @@ PUMP = r"""flowchart TD
   IN["Inputs<br/>• VFD frequency f (Hz)<br/>• Outlet pressure p (bar)<br/>• Suction pressure (bar)"]
 
   subgraph A["1 · Shaft speed"]
-    a["n = 30·f × 1480/1500 = 29.6·f<br/>(4-pole motor; slip of the Danfoss rated point)"]
+    a["n = 30·f × 1480/1500 = 29.6·f<br/>(4-pole motor; slip of the Danfoss p. 26 point)"]
   end
-  subgraph B["2 · Geometric flow"]
-    b["Q_theo = 137 cm³/rev × n × 60 / 10⁶"]
+  subgraph B["2 · Delivered flow — manufacturer line (Danfoss pp. 24–25)"]
+    b["Q = 11.1 × n / 1500<br/>(leakage is inside the line)"]
   end
-  subgraph C["3 · Internal leakage — grows with pressure"]
-    c["Q_leak,60 = Q_theo(1480 rpm) − 11.4 = 0.77 m³/h<br/>Q_leak = 0.77 × p / 60"]
+  subgraph E["3 · Power and energy"]
+    e["shaft power = 16.7 × Q × p / 475<br/>specific energy = power / Q"]
   end
-  subgraph D["4 · Delivered flow"]
-    d["Q = Q_theo − Q_leak"]
-  end
-  subgraph E["5 · Power, efficiency, energy"]
-    e["shaft power = 16.7 × Q × p / 475<br/>volumetric eff. = Q / Q_theo<br/>specific energy = power / Q"]
-  end
-  subgraph F["6 · Envelope check (Danfoss p. 24)"]
+  subgraph F["4 · Envelope check (Danfoss p. 24)"]
     f{"speed 700–1500 rpm?<br/>outlet 30–70 bar?<br/>suction ≥ 2 bar?"}
   end
   W["Warning on the page<br/>(60 Hz → 1776 rpm is above 1500)"]
 
-  OUT["KPIs<br/>• Feed flow delivered (m³/h)<br/>• Shaft power absorbed (kW)<br/>• Volumetric efficiency (%)<br/>• Specific energy (kWh/m³)"]
+  OUT["KPIs<br/>• Feed flow delivered (m³/h)<br/>• Shaft power absorbed (kW)<br/>• Shaft speed (rpm)<br/>• Specific energy (kWh/m³)"]
 
   IN --> a
   a --> b
-  b --> c
-  c --> d
-  d --> e
+  b --> e
   e --> OUT
   a --> f
   f -->|no| W
@@ -59,14 +51,10 @@ PUMP = r"""flowchart TD
 """
 
 MEMBRANE = r"""flowchart TD
-  IN["Inputs<br/>• Feed pressure Pf (bar)<br/>• Feed salinity Cf (mg/L)<br/>• Feed temperature T (°C)<br/>• Feed flow Qf (m³/h)<br/>• Membrane age (years, from plant records)"]
+  IN["Inputs<br/>• Feed pressure Pf (bar)<br/>• Feed salinity Cf (mg/L)<br/>• Feed temperature T (°C)<br/>• Feed flow Qf (m³/h)"]
 
   subgraph S3["Step 3 · permeabilities — runs ONCE at import"]
     s3["from the ESS standard test (55 bar, 32,000 mg/L, 25 °C, 10 %):<br/>NDPs = Pfs − ΔPe/2 − Δπ<br/>Kw25 = Jws / NDPs<br/>Ks25 = Jws · Cps / Cfcs"]
-  end
-
-  subgraph AG["Installed element · salt passage from its age"]
-    ag["Ks,min = Ks at the ESS minimum rejection 99.7 % (Step-3 method)<br/>Ks,plant = Ks,min × 1.07^age   (CH9 Table 4, p. 248)<br/>f_sp = Ks,plant / Ks25<br/>Kw is NOT aged (cleaning restores it)"]
   end
 
   subgraph S5["Step 5 · flows, recovery, β — LIVE SOLVE (iterates)"]
@@ -88,7 +76,7 @@ MEMBRANE = r"""flowchart TD
   end
 
   subgraph S6["Step 6 · permeate quality — LIVE SOLVE"]
-    s6["Ks(T) = Ks25 · f_sp · 1.03^(T−25)<br/>Cp = Cfc · Ks(T) / J<br/>rejection = 1 − Cp / Cf"]
+    s6["Ks(T) = Ks25 · 1.03^(T−25)<br/>Cp = Cfc · Ks(T) / J<br/>rejection = 1 − Cp / Cf"]
   end
 
   subgraph S7["Step 7 · cross-flow velocity — LIVE SOLVE"]
@@ -101,7 +89,6 @@ MEMBRANE = r"""flowchart TD
 
   IN --> s5a
   S3 --> S5
-  AG --> S6
   s5g --> s6
   s6 --> s7
   s7 --> OUT
@@ -154,7 +141,7 @@ COMPARISON = r"""flowchart TD
   end
   C["3 · User picks one experiment"]
   subgraph D["4 · Simulation inputs"]
-    d["from the run: frequency f, resistance K,<br/>feed TDS, feed temperature<br/>membrane age: sheet row, else entered on the page<br/>fixed: ΔP_gauges = 4.48 bar (median, first campaign)"]
+    d["from the run: frequency f, resistance K,<br/>feed TDS, feed temperature<br/>fixed: ΔP_gauges = 4.48 bar (median, first campaign)"]
   end
   subgraph E["5 · Solve the coupled plant"]
     e1["guess feed pressure P (0.1–82.7 bar)"]
@@ -179,7 +166,7 @@ COMPARISON = r"""flowchart TD
     h["lab | simulation | sim − lab | 100·(sim − lab)/|lab|<br/>Equation ↓ link on every row"]
   end
 
-  OUT["Page output<br/>• Inputs and fixed values, each with its source<br/>• Lab vs simulation table<br/>• Every simulated value's equation (CH9 Steps 1–7)<br/>• Limits of the simulation"]
+  OUT["Page output<br/>• Inputs and fixed values, each with its source<br/>• Lab vs simulation table<br/>• Every simulated value's equation (IWA 2021 Steps 1–7)<br/>• Limits of the simulation"]
 
   IN --> a
   a --> b
@@ -206,15 +193,15 @@ COMPARISON = r"""flowchart TD
 # (tag, title, description, mermaid source, measured height in px)
 CHARTS = [
     ("Block 1 · core/pump.py", "Pump — speed → flow → power",
-     "Positive-displacement pump: flow is the geometric flow at the motor speed, less an "
-     "internal leakage that grows with outlet pressure; power from the Danfoss calc-factor. "
-     "Page charts: flow vs speed at the current outlet pressure (dashed above 1500 rpm = "
-     "extrapolated) and power vs pressure at the current speed.", PUMP, 1530),
-    ("Block 2 · core/membrane.py", "Membrane — CH9 design procedure with the installed element",
-     "CH9 steps in report order. Step 3 runs once at import; the live solve is Steps 5 → 6 → 7. "
-     "The membrane age sets the salt permeability of the installed element only. Page charts: "
-     "flux and rejection vs feed pressure (solid = new element, dashed = installed), flux vs "
-     "temperature and vs salinity.", MEMBRANE, 2263),
+     "Positive-displacement pump: flow from the manufacturer flow–speed line at the motor "
+     "speed (leakage inside the line); power from the Danfoss calc-factor. Page charts: flow "
+     "vs speed (dashed above 1500 rpm = extrapolated) and power vs pressure at the current "
+     "speed.", PUMP, 1000),
+    ("Block 2 · core/membrane.py", "Membrane — IWA 2021 design procedure, new element",
+     "IWA 2021 steps in report order. Step 3 runs once at import; the live solve is Steps "
+     "5 → 6 → 7. The installed element is new, so Kw and Ks stay at their standard-test "
+     "values. Page charts: flux and rejection vs feed pressure, flux vs temperature and vs "
+     "salinity.", MEMBRANE, 2000),
     ("Block 3 · core/valve.py", "Valve — measured resistance → back-pressure",
      "The hand-wheel position is not measured, so the valve enters by its measured resistance "
      "K. No opening %, Cv curve or cavitation model is assumed. Page charts: back-pressure vs "
@@ -262,7 +249,7 @@ def render() -> None:
     st.caption("Each chart traces the computation inside one block, the same path its page "
                "shows. Rectangles are calculations, diamonds are decisions or iterations, the "
                "bold box is the block's output. Sources in the code: ESS = SWC4 MAX spec sheet, "
-               "CH9 = IWA 2021 Ch. 9, Danfoss = APP 11-13 manual, measured = plant runs.")
+               "IWA 2021 = Salinas-Rodríguez et al., Ch. 9, Danfoss = APP 11-13 manual, measured = plant runs.")
     st.info("The Full-system chart is not drawn yet. The comparison chart (Block 4, step 5) "
             "already shows the coupled solve it uses.")
     for tag, title, desc, src, height in CHARTS:
