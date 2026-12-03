@@ -6,11 +6,11 @@ function whose docstring cites its source.
 
 Two sources are used:
   ESS  — Hydranautics SWC4 MAX element specification sheet
-  CH9  — Salinas-Rodríguez et al., "Process design of reverse osmosis
+  IWA 2021 — Salinas-Rodríguez et al., "Process design of reverse osmosis
          systems", IWA Publishing 2021, Chapter 9
 
 Only the single-element solution-diffusion laws and the iteration logic
-are taken from CH9; its worked example (a 72-element, 6-per-vessel,
+are taken from IWA 2021; its worked example (a 72-element, 6-per-vessel,
 40 % recovery plant) is NOT used — our plant is one element.
 
 Measured quantities (feed pressure, feed TDS, temperature, feed flow)
@@ -19,16 +19,9 @@ the book derives from the element's standard test.
 
 Condition of the installed element
 ----------------------------------
-The plant tests end-of-life elements, so the installed element changes and its
-AGE is an input (from the plant records, never adjusted to match results).
-Age acts on the salt permeability only (see salt_passage_for_age()): Ks is
-derived with the CH9 Step-3 method at the ESS MINIMUM rejection (99.7 %), then
-aged with the Hydranautics salt-passage increase from CH9 Table 4 (7 %/yr,
-surface intake). The water permeability Kw stays at the catalogue value:
-chemical cleaning restores water permeability, whereas the salt-passage
-increase from polymer degradation is not recovered — and the measured runs
-show Kw close to catalogue. simulate() with salt_passage = 1.0 is a NEW
-element (catalogue Ks), used as the reference line on the membrane page.
+The installed element is new. Kw and Ks are used at the values derived from
+its standard test (Step 3); no ageing factor is applied. simulate() keeps a
+`salt_passage` multiplier (1.0 = new element) for what-if runs only.
 """
 from __future__ import annotations
 
@@ -36,8 +29,7 @@ import math
 from dataclasses import dataclass, field
 
 ESS = "Hydranautics SWC4 MAX element specification sheet"
-CH9 = "IWA 2021, Ch. 9"
-PLANT = "Plant information, WRC Rabigh (element age; end-of-life element on test)"
+IWA = "IWA 2021"
 
 
 @dataclass(frozen=True)
@@ -63,37 +55,29 @@ PARAMS: dict[str, Spec] = {
                "Nominal salt rejection used for the brine-concentration build-up", ESS),
     "SR_min": Spec(0.997, "—",
                    "Minimum guaranteed salt rejection of a new element (also the value "
-                   "CH9 uses for constant-rejection permeate quality)",
-                   ESS + "; " + CH9 + ", Fig. 3 p. 247 and §9.3.6.1 p. 259"),
-    "age": Spec(5.0, "years",
-                "Default age of the installed element, used when a run does not give "
-                "one — to be confirmed from the plant records", PLANT),
-    "sp_increase": Spec(0.07, "per year",
-                        "Salt-passage increase per year of service, Hydranautics, sea water, "
-                        "surface intake. The 10 %/yr column is for well intake with MF/UF "
-                        "pretreatment; this plant has conventional pretreatment (sand filter "
-                        "+ cartridge filter)", CH9 + ", Table 4, p. 248"),
+                   "IWA 2021 uses for constant-rejection permeate quality)",
+                   ESS + "; " + IWA + ", Fig. 3 p. 247 and §9.3.6.1 p. 259"),
     "osmotic_coeff": Spec(0.8, "bar per 1000 mg/L",
-                          "Osmotic-pressure rule of thumb", CH9 + ", p. 251"),
+                          "Osmotic-pressure rule of thumb", IWA + ", p. 251"),
     "dPe": Spec(0.2, "bar",
-                "Assumed head loss across one element", CH9 + ", p. 251"),
+                "Assumed head loss across one element", IWA + ", p. 251"),
     "temp_coeff": Spec(1.03, "per °C",
-                       "Permeability temperature factor (~3 % per °C)", CH9 + ", p. 251–252"),
+                       "Permeability temperature factor (~3 % per °C)", IWA + ", p. 251–252"),
     "pp_factor": Spec(0.01, "—",
-                      "Permeate-side osmotic fraction for seawater", CH9 + ", p. 251, 258"),
+                      "Permeate-side osmotic fraction for seawater", IWA + ", p. 251, 258"),
     "Kp": Spec(0.99, "—",
-               "Concentration-polarisation coefficient (Hydranautics)", CH9 + ", p. 258"),
+               "Concentration-polarisation coefficient (Hydranautics)", IWA + ", p. 258"),
     "Pp": Spec(0.0, "bar",
-               "Permeate back-pressure (negligible)", CH9 + ", p. 254"),
+               "Permeate back-pressure (negligible)", IWA + ", p. 254"),
     "element_length": Spec(1.0, "m",
                            "Element length Le (40-inch element)",
-                           CH9 + ", p. 261 / Vrouwenvelder 2009"),
+                           IWA + ", p. 261 / Vrouwenvelder 2009"),
     "spacer_height": Spec(0.00071, "m",
                           "Feed-channel (spacer) height h",
-                          CH9 + ", p. 261 / Vrouwenvelder 2009"),
+                          IWA + ", p. 261 / Vrouwenvelder 2009"),
     "spacer_porosity": Spec(0.85, "—",
                             "Feed-spacer porosity ε",
-                            CH9 + ", p. 261 / Vrouwenvelder 2009"),
+                            IWA + ", p. 261 / Vrouwenvelder 2009"),
 }
 
 
@@ -102,13 +86,13 @@ def p(key: str) -> float:
 
 
 # ---------------------------------------------------------------------
-# CH9 design procedure, Steps 1–7 (report Chapter 3, Section 3.3).
+# IWA 2021 design procedure, Steps 1–7 (report Chapter 4, Section 4.3).
 # Each step returns its numbers plus a `worked` dict of LaTeX bodies
 # with the current values substituted. The number-of-elements and
-# pressure-vessel parts of CH9 are omitted: the plant is one element.
+# pressure-vessel parts of IWA 2021 are omitted: the plant is one element.
 # ---------------------------------------------------------------------
 def step1_preliminary_concentrations(feed_tds: float, recovery: float) -> dict:
-    """Step 1 — preliminary concentrations before iteration (CH9 p. 249):
+    """Step 1 — preliminary concentrations before iteration (IWA 2021 p. 249):
 
         Cc  = Cf · [1 − R·(1−SR)] / (1 − R)
         Cfc = (Cf + Cc) / 2
@@ -129,11 +113,11 @@ def step1_preliminary_concentrations(feed_tds: float, recovery: float) -> dict:
 
 
 def step2_flux_and_flow(javg: float) -> dict:
-    """Step 2 — design flux and permeate flow per element (CH9 p. 250):
+    """Step 2 — design flux and permeate flow per element (IWA 2021 p. 250):
 
         Qe = Javg · Ae / 1000      [m³/h]
 
-    For a single-element plant the CH9 number-of-elements calculation
+    For a single-element plant the IWA 2021 number-of-elements calculation
     reduces to 1 and is omitted.
     """
     A = p("area")
@@ -147,7 +131,7 @@ def step2_flux_and_flow(javg: float) -> dict:
 
 def step3_permeabilities() -> dict:
     """Step 3 — Kw and Ks at 25 °C from the element standard-test performance
-    on the spec sheet (CH9 p. 250–252). They are derived, not hand-entered."""
+    on the spec sheet (IWA 2021 p. 250–252). They are derived, not hand-entered."""
     Pfs, Cfs, Re, SR = p("Pfs"), p("Cfs"), p("Re_std"), p("SR")
     A, dPe, oc, ppf, Qws = p("area"), p("dPe"), p("osmotic_coeff"), p("pp_factor"), p("Qws")
     Ccs = Cfs * (1 - Re * (1 - SR)) / (1 - Re)
@@ -185,7 +169,7 @@ KS25 = _DERIV["Ks25"]
 
 def ks25_at_rejection(sr: float) -> float:
     """Ks at 25 °C from the ESS standard test for a given rejection — the same
-    CH9 Step-3 method as above (p. 252), with SR as the input:
+    IWA 2021 Step-3 method as above (p. 252), with SR as the input:
 
         Ccs = Cfs·[1 − Re(1−SR)]/(1 − Re),  Cfcs = (Cfs + Ccs)/2,
         Cps = Cfcs·(1 − SR),                Ks = Jws·Cps/Cfcs
@@ -195,41 +179,6 @@ def ks25_at_rejection(sr: float) -> float:
     Cfcs = (Cfs + Ccs) / 2
     Jws = Qws * 1000.0 / A
     return Jws * Cfcs * (1 - sr) / Cfcs
-
-
-def plant_salt_passage(age: float | None = None) -> dict:
-    """Salt-passage factor of the INSTALLED element relative to the catalogue Ks:
-
-        Ks,new,min = Ks(SR_min = 99.7 %)              (ESS minimum, CH9 Step 3)
-        Ks,plant   = Ks,new,min · (1 + 0.07)^age      (CH9 Table 4 p. 248, Hydranautics,
-                                                        surface intake)
-        factor     = Ks,plant / Ks25
-
-    `age` is the installed element's age in years (from the plant records);
-    None uses the default PARAMS["age"]. No result is used to set it.
-    """
-    age = p("age") if age is None else age
-    ks_min = ks25_at_rejection(p("SR_min"))
-    growth = (1.0 + p("sp_increase")) ** age
-    ks_plant = ks_min * growth
-    factor = ks_plant / KS25
-    worked = {
-        "ksmin": (rf"K_{{s,min}} = K_s(SR_{{min}}={p('SR_min')*100:.1f}\%) = {ks_min:.4f}"
-                  rf"\ \mathrm{{L/m^2 h}}"),
-        "ksplant": (rf"K_{{s,plant}} = K_{{s,min}}\,(1+{p('sp_increase'):.2f})^{{{age:g}}}"
-                    rf" = {ks_min:.4f}\times {growth:.3f} = {ks_plant:.4f}\ \mathrm{{L/m^2 h}}"),
-        "factor": (rf"f_{{sp}} = K_{{s,plant}}/K_{{s,25}} = {ks_plant:.4f}/{KS25:.4f}"
-                   rf" = {factor:.2f}"),
-    }
-    return dict(ks_min=ks_min, ks_plant=ks_plant, factor=factor, age=age, worked=worked)
-
-
-def salt_passage_for_age(age: float | None = None) -> float:
-    """Ks multiplier of an element of this age (see plant_salt_passage())."""
-    return plant_salt_passage(age)["factor"]
-
-
-PLANT_SALT_PASSAGE = plant_salt_passage()["factor"]   # at the default age
 
 
 # --- operating envelope (all from the ESS) ---------------------------
@@ -245,15 +194,15 @@ ENVELOPE = {
 
 
 # ---------------------------------------------------------------------
-# Laws (single element, CH9)
+# Laws (single element, IWA 2021)
 # ---------------------------------------------------------------------
 def osmotic(conc_mgL: float) -> float:
-    """Osmotic pressure from TDS: π = C × 0.8 / 1000  [bar]  (CH9 p. 251)."""
+    """Osmotic pressure from TDS: π = C × 0.8 / 1000  [bar]  (IWA 2021 p. 251)."""
     return conc_mgL * p("osmotic_coeff") / 1000.0
 
 
 def brine_conc(feed_tds: float, recovery: float) -> float:
-    """Brine (concentrate) TDS build-up (CH9 p. 251):
+    """Brine (concentrate) TDS build-up (IWA 2021 p. 251):
 
         Cc = Cf · [1 − R(1 − SR)] / (1 − R)
     """
@@ -262,7 +211,7 @@ def brine_conc(feed_tds: float, recovery: float) -> float:
 
 
 def kw_at(temperature: float) -> float:
-    """Water permeability at temperature: Kw(T) = Kw25 · 1.03^(T−25)  (CH9 p. 252)."""
+    """Water permeability at temperature: Kw(T) = Kw25 · 1.03^(T−25)  (IWA 2021 p. 252)."""
     return KW25 * p("temp_coeff") ** (temperature - 25.0)
 
 
@@ -273,11 +222,11 @@ def ks_at(temperature: float, salt_passage: float = 1.0) -> float:
 
 
 # ---------------------------------------------------------------------
-# CH9 Steps 4–7 (Steps 1–3 are above, before KW25/KS25 are fixed)
+# IWA 2021 Steps 4–7 (Steps 1–3 are above, before KW25/KS25 are fixed)
 # ---------------------------------------------------------------------
 def step4_feed_pressure(javg: float, feed_tds: float, recovery: float,
                         temperature: float = 25.0) -> dict:
-    """Step 4 — preliminary feed pressure for the chosen flux (CH9 p. 253–254):
+    """Step 4 — preliminary feed pressure for the chosen flux (IWA 2021 p. 253–254):
 
         NDP   = Javg / Kw(T)
         Cc    = Cf · [1 − R·(1−SR)] / (1 − R)
@@ -316,17 +265,17 @@ def step4_feed_pressure(javg: float, feed_tds: float, recovery: float,
 
 def step5_flows_recovery_beta(feed_pressure: float, feed_tds: float, temperature: float,
                               feed_flow: float) -> dict:
-    """Step 5 — flows, recovery and concentration polarisation (CH9 p. 254–258).
+    """Step 5 — flows, recovery and concentration polarisation (IWA 2021 p. 254–258).
 
     Recovery is unknown because the brine concentration — and therefore
     the osmotic pressure and the flux — depend on it. Assume R → Cc, Δπ,
     NDP → J, Qp → new R, and repeat until it settles. Then:
 
-        β   = Kp · exp(Qp / Qfc)        (CH9 p. 258)
+        β   = Kp · exp(Qp / Qfc)        (IWA 2021 p. 258)
         Qfc = (Qf + Qc)/2
 
     Deviation from the report's Table 3.7: the brine is concentrated with
-    Cc = Cf·[1 − R(1−SR)]/(1 − R) (CH9 p. 251, as in Step 1/4), not with
+    Cc = Cf·[1 − R(1−SR)]/(1 − R) (IWA 2021 p. 251, as in Step 1/4), not with
     Cc1 = Cf1/(1 − Re1). The SR form is what simulate() has always used.
     """
     Kw = kw_at(temperature)
@@ -395,13 +344,13 @@ def step5_flows_recovery_beta(feed_pressure: float, feed_tds: float, temperature
 
 def step6_permeate_quality(cfc: float, flux: float, temperature: float,
                            feed_tds: float, salt_passage: float = 1.0) -> dict:
-    """Step 6 — permeate quality, two formulations side by side (CH9 p. 259):
+    """Step 6 — permeate quality, two formulations side by side (IWA 2021 p. 259):
 
         Cp (constant SR)  = Cfc · (1 − SR)
         Cp (flux effect)  = Cfc · Ks(T) / J      ← the one simulate() uses
         rejection         = 1 − Cp_flux / Cf
 
-    `salt_passage` multiplies Ks (1.0 = new element; see plant_salt_passage()).
+    `salt_passage` multiplies Ks (1.0 = new element, the installed one).
     """
     sr = p("SR")
     Ks = ks_at(temperature, salt_passage)
@@ -428,7 +377,7 @@ def step6_permeate_quality(cfc: float, flux: float, temperature: float,
 
 
 def step7_crossflow_velocity(qf: float, qc: float) -> dict:
-    """Step 7 — cross-flow velocity in the feed channel (CH9 p. 261,
+    """Step 7 — cross-flow velocity in the feed channel (IWA 2021 p. 261,
     spacer geometry after Vrouwenvelder 2009):
 
         Qfc  = (Qf + Qc)/2
@@ -491,7 +440,7 @@ class MembraneResult:
 
 def simulate(feed_pressure: float, feed_tds: float, temperature: float,
              feed_flow: float, salt_passage: float = 1.0) -> MembraneResult:
-    """Solve the single element at a given feed pressure (CH9 element-1
+    """Solve the single element at a given feed pressure (IWA 2021 element-1
     procedure): Step 5 (iteration) → Step 6 (permeate quality) → Step 7
     (cross-flow velocity).
 
@@ -499,8 +448,8 @@ def simulate(feed_pressure: float, feed_tds: float, temperature: float,
     are evaluated at the solved flux and recovery only so their worked
     substitutions can be shown — they do not feed back into the result.
 
-    salt_passage multiplies Ks; 1.0 is a new element. The system model passes
-    the factor for the installed element's age (salt_passage_for_age()).
+    salt_passage multiplies Ks; 1.0 is a new element, which is the installed
+    element. Other values are for what-if runs only.
     """
     s5 = step5_flows_recovery_beta(feed_pressure, feed_tds, temperature, feed_flow)
     s6 = step6_permeate_quality(s5["Cfc"], s5["J"], temperature, feed_tds, salt_passage)
@@ -581,7 +530,7 @@ def _check_envelope(r: MembraneResult) -> list[str]:
 
 
 # ---------------------------------------------------------------------
-# Interpretation (model vs a measured reading), CH9-consistent
+# Interpretation (model vs a measured reading), IWA 2021-consistent
 # ---------------------------------------------------------------------
 FLUX_TOL = 5.0
 REJ_TOL = 0.3  # percentage points
@@ -591,9 +540,8 @@ def interpret(r: MembraneResult, measured: dict | None = None) -> list[tuple[str
     msgs: list[tuple[str, str]] = []
     if r.salt_passage != 1.0:
         msgs.append(("info",
-            f"The model is the installed element: catalogue water permeability, salt "
-            f"permeability × {r.salt_passage:.2f} for its age (CH9 Table 4). The line on "
-            f"the charts is a new element. Enter a measured reading to compare."))
+            f"What-if run: salt permeability × {r.salt_passage:.2f}. The installed element "
+            f"is new (factor 1.0). Enter a measured reading to compare."))
     else:
         msgs.append(("info",
             "The model is a new element (catalogue Kw and Ks). Enter a measured reading "
@@ -630,8 +578,8 @@ def interpret(r: MembraneResult, measured: dict | None = None) -> list[tuple[str
         if gap > 0 and gap_pct > REJ_TOL:
             msgs.append(("warn",
                 f"Measured permeate TDS ({cpm:.0f} mg/L) is higher than the reference "
-                f"({clean.permeate_tds:.0f} mg/L) → increased salt passage, a sign of "
-                f"membrane ageing or a seal leak."))
+                f"({clean.permeate_tds:.0f} mg/L) → more salt passage than a new element: "
+                f"check the permeate conductivity reading and the O-ring seals."))
         else:
             msgs.append(("ok",
                 f"Measured permeate TDS ({cpm:.0f} mg/L) is in line with the reference "
