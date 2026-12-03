@@ -30,14 +30,14 @@ SHADE = "#B4553A"     # forbidden-zone tint
 def _kpi_row(r: pump.PumpResult) -> None:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Feed flow (m³/h)", f"{r.flow:.2f}",
-              help="Delivered flow: geometric flow (137 cm³/rev × rpm) minus internal "
-                   "leakage, which grows with outlet pressure (Danfoss manual, pp. 24–26).")
+              help="Delivered flow from the manufacturer flow–speed line: "
+                   "Q = 11.1 × rpm / 1500 (Danfoss manual, pp. 24–25).")
     c2.metric("Shaft power (kW)", f"{r.shaft_power:.2f}",
               help="Absorbed power. Equation: P = 16.7 × Q × p_out / 475 "
                    "(Danfoss manual, p. 26).")
-    c3.metric("Volumetric efficiency (%)", f"{r.volumetric_efficiency*100:.1f}",
-              help="Delivered flow divided by geometric flow "
-                   "(displacement × rpm). A drop signals wear.")
+    c3.metric("Shaft speed (rpm)", f"{r.rpm:.0f}",
+              help="n = 29.6 × Hz: 4-pole motor (30 × Hz) with the slip of the Danfoss "
+                   "power-table point (1480/1500, p. 26).")
     c4.metric("Specific energy (kWh/m³)", f"{r.specific_energy:.2f}",
               help="Shaft power divided by feed flow — energy to pump each "
                    "cubic metre of feed.")
@@ -52,18 +52,14 @@ def _equations_and_sources(r: pump.PumpResult) -> None:
         with left:
             st.markdown("**Laws used — with the current values plugged in**")
             st.latex(r.worked["rpm"])
-            st.latex(r.worked["leak"])
             st.latex(r.worked["flow"])
             st.latex(r.worked["power"])
-            st.latex(r.worked["eta"])
             st.latex(r.worked["sec"])
             st.caption(
-                "Flow = geometric flow (137 cm³/rev, p. 24) at the motor speed, less an "
-                "internal leakage fixed by the rated point (11.4 m³/h at 1480 rpm and "
-                "60 bar, pp. 24–26) and taken proportional to pressure. Power equation "
-                "and the calc-factor 475 from p. 26. "
-                "Frequency-to-speed ratio from the plant documentation "
-                "(Chapter 4). The exact page for every value is in the table."
+                "Flow = manufacturer flow–speed line (11.1 m³/h at 1500 rpm, pp. 24–25); "
+                "internal leakage is inside that line. Power equation and the calc-factor "
+                "475 from p. 26. Speed from the 4-pole motor (30 × Hz) and the slip of the "
+                "p. 26 power-table point. The exact page for every value is in the table."
             )
         with right:
             st.markdown("**Characteristics — what each value is and where it comes from**")
@@ -153,8 +149,8 @@ RPM_TOP = 1860   # x-axis top: covers 60 Hz (≈1776 rpm), the plant's normal sp
 def _curve_flow(r, measured):
     dom = [660, RPM_TOP]
     rated = pump.v("rated_rpm")
-    ref = pd.DataFrame(pump.flow_reference(outlet_bar=r.outlet_pressure, hi_rpm=RPM_TOP,
-                                           points=49), columns=["rpm", "flow"])
+    ref = pd.DataFrame(pump.flow_reference(hi_rpm=RPM_TOP, points=49),
+                       columns=["rpm", "flow"])
     inside, beyond = ref[ref.rpm <= rated], ref[ref.rpm >= rated]
     line = alt.Chart(inside).mark_line(color=LINE, strokeWidth=3, clip=True).encode(
         x=alt.X("rpm:Q", title="Speed (rpm)", scale=_xscale(dom)),
@@ -173,7 +169,7 @@ def _curve_flow(r, measured):
                            [alt.Tooltip("rpm:Q", format=".0f", title="measured rpm"),
                             alt.Tooltip("flow:Q", format=".2f", title="measured flow")]))
     return _style(alt.layer(*layers),
-                  f"Flow vs speed at {r.outlet_pressure:.0f} bar  ·  Danfoss pp. 24–25")
+                  "Flow vs speed  ·  Danfoss pp. 24–25")
 
 
 def _curve_power(r, measured):
@@ -199,16 +195,15 @@ def _curve_power(r, measured):
 def _chart_limits():
     with st.expander("Limits of these charts", expanded=False):
         st.markdown(
-            "- **Each line holds the other input fixed**: the flow line is drawn at the "
-            "current outlet pressure, the power line at the current speed. Moving a slider "
-            "redraws the line; the amber point always sits on it.\n"
+            "- **The flow line depends on speed only**, as in the manufacturer data; the "
+            "power line is drawn at the current speed. The amber point always sits on "
+            "both lines.\n"
             "- **Above 1500 rpm the line is dashed — an extrapolation.** The Danfoss data "
             "stop at the 1500 rpm maximum continuous speed; the plant runs at about "
             "1630 rpm (55 Hz) and 1780 rpm (60 Hz), so its normal operating points lie in "
             "the extrapolated, shaded zone.\n"
-            "- **The leakage term is a model assumption** (laminar leakage proportional to "
-            "pressure), fixed by one manufacturer point (1480 rpm, 60 bar). The manual "
-            "gives no leakage curve to check its shape.\n"
+            "- **No pressure effect on flow.** The manual gives the flow–speed line only; "
+            "internal leakage is inside it and its change with pressure is not given.\n"
             "- **Speed is not measured.** rpm = 29.6 × Hz uses the slip of the Danfoss rated "
             "point; the plant motor's real slip may differ.\n"
             "- **Power is shaft power from the Danfoss equation** (efficiency inside the "
@@ -231,9 +226,8 @@ def _assumptions():
     with st.expander("Assumptions & limits", expanded=False):
         st.markdown(
             "- **Steady state** — one settled operating point, no startup or transients.\n"
-            "- **Positive-displacement** — flow is set by shaft speed, less an internal "
-            "leakage proportional to the outlet pressure (0.77 m³/h at 60 bar, from the "
-            "Danfoss rated point).\n"
+            "- **Positive-displacement** — flow is set by shaft speed on the manufacturer "
+            "line, Q = 11.1 × rpm / 1500 (leakage included in the line).\n"
             "- **Efficiency** is bundled inside the manufacturer calc-factor (475); it "
             "is not modelled separately.\n"
             "- **Manufacturer reference is valid only within the Danfoss range** — "
