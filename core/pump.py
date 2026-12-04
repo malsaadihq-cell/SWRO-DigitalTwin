@@ -13,16 +13,15 @@ nameplate. So we use that variant's numbers.
 
 Delivered flow
 --------------
-The manufacturer gives the delivered flow as a straight line through the
-origin (manual p. 25): 5.2 m³/h at 700 rpm to 11.1 m³/h at 1500 rpm
-(p. 24). Internal leakage is already inside that line, so the model uses it
-directly, with no leakage term of its own:
+Positive-displacement pump: geometric flow D·n less the internal leakage
+back across the pistons, which grows with the outlet pressure:
 
-    Q = Q_r · n / n_r,   Q_r = 11.1 m³/h,   n_r = 1500 rpm
+    Q = D·n − c·p,   D = 137 cm³/rev (p. 24)
 
-The manual gives no variation of the delivered flow with outlet pressure.
-The displacement (137 cm³/rev) is kept only for the geometric-flow check:
-a measured flow above D·n is physically impossible for this pump.
+The leakage coefficient c is not given by the manual, so it is fitted to the
+plant's own 60 Hz runs (core/calibration.py) and checked on the 55 Hz runs.
+The manufacturer flow–speed line (11.1 m³/h at 1500 rpm, pp. 24–25) is kept
+as a reference on the pump page; the plant runs at ≈ 1776 rpm, beyond it.
 
 Manual = "2 HPP O&M Manual APP 11-13 Pumps" (Danfoss). Page numbers below
 are the PDF page numbers of that file. The same tables are in the data
@@ -32,6 +31,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+
+from core import calibration
 
 # Sources, with page numbers in the Danfoss manual
 P24 = "Danfoss APP 11-13 manual, p. 24 — Technical data table (code 180B3211)"
@@ -62,8 +63,7 @@ CHARACTERISTICS: dict[str, Spec] = {
         "Maximum continuous shaft speed — the speed of the rated flow", P24),
     "displacement": Spec(
         137.0, "cm³/rev",
-        "Fluid volume per shaft revolution — used only for the geometric-flow "
-        "check (a measured flow above D·n is impossible)", P24),
+        "Fluid volume per shaft revolution — geometric flow D·n", P24),
     "table_flow": Spec(
         11.4, "m³/h",
         "Flow of the power-table point (1480 rpm, 60 bar) — power check only", P26),
@@ -131,22 +131,27 @@ def rpm_from_frequency(hz: float) -> float:
 
 
 def theoretical_flow(rpm: float) -> float:
-    """Geometric flow, displacement × speed (p. 24). Not the delivered flow —
-    used only as the physical upper bound in the experiment checks:
+    """Geometric flow, displacement × speed (p. 24):
 
-        Q_geo [m³/h] = displacement [cm³/rev] × rpm × 60 / 1e6
+        Q_geo [m³/h] = D [cm³/rev] × n [rpm] × 60 / 1e6
     """
     return v("displacement") * rpm * 60.0 / 1e6
 
 
-def nominal_flow(rpm: float, outlet_bar: float | None = None) -> float:
-    """Delivered flow, manufacturer flow–speed line (pp. 24–25):
+def leakage(outlet_bar: float) -> float:
+    """Internal leakage, proportional to the outlet pressure: c·p, with c fitted
+    to the plant's 60 Hz runs (core/calibration.py)."""
+    return calibration.current().leak_coeff * max(outlet_bar, 0.0)
 
-        Q = Q_r · n / n_r = 11.1 · n / 1500
 
-    Leakage is inside the manufacturer line. `outlet_bar` is accepted for
-    call compatibility and not used: the manual gives no pressure effect.
-    """
+def nominal_flow(rpm: float, outlet_bar: float) -> float:
+    """Delivered flow: Q = D·n − c·p."""
+    return max(theoretical_flow(rpm) - leakage(outlet_bar), 0.0)
+
+
+def manufacturer_flow(rpm: float) -> float:
+    """Manufacturer flow–speed line (pp. 24–25), reference only:
+    Q = 11.1 · n / 1500."""
     return v("rated_flow") * rpm / v("rated_rpm")
 
 
@@ -171,8 +176,9 @@ class PumpResult:
     outlet_pressure: float
     inlet_pressure: float
 
-    geometric_flow: float         # D·n, upper-bound check only
-    flow: float                   # delivered flow, manufacturer line
+    geometric_flow: float         # D·n
+    leakage: float                # c·p
+    flow: float                   # delivered flow, D·n − c·p
 
     shaft_power: float
     specific_energy: float        # kWh per m³ of feed
@@ -182,15 +188,20 @@ class PumpResult:
     worked: dict = field(default_factory=dict)   # LaTeX bodies, no $$
 
 
-def flow_worked(frequency_hz: float) -> dict:
+def flow_worked(frequency_hz: float, outlet_bar: float) -> dict:
     """LaTeX of the speed and delivered-flow laws with values substituted."""
     rpm = rpm_from_frequency(frequency_hz)
-    flow = nominal_flow(rpm)
+    qgeo = theoretical_flow(rpm)
+    leak = leakage(outlet_bar)
+    c = calibration.current().leak_coeff
     return {
         "rpm": (rf"n = 30\,f\,\frac{{1480}}{{1500}} = 30\times {frequency_hz:.1f}\times 0.987"
                 rf" = {rpm:.0f}\ \mathrm{{rpm}}"),
-        "flow": (rf"Q = Q_r\,\frac{{n}}{{n_r}} = {v('rated_flow'):.1f}\times\frac{{{rpm:.0f}}}{{1500}}"
-                 rf" = {flow:.2f}\ \mathrm{{m^3/h}}"),
+        "qgeo": (rf"D\,n = 137\times {rpm:.0f}\times 60/10^6 = {qgeo:.2f}\ \mathrm{{m^3/h}}"),
+        "leak": (rf"c\,p = {c:.4f}\times {outlet_bar:.1f} = {leak:.2f}\ \mathrm{{m^3/h}}"
+                 rf"\quad(c\ \text{{fitted to the 60 Hz runs}})"),
+        "flow": (rf"Q = D\,n - c\,p = {qgeo:.2f} - {leak:.2f}"
+                 rf" = {qgeo - leak:.2f}\ \mathrm{{m^3/h}}"),
     }
 
 
@@ -198,11 +209,11 @@ def simulate(frequency_hz: float, outlet_pressure: float,
              inlet_pressure: float = 3.0) -> PumpResult:
     """Solve the pump block for one setting."""
     rpm = rpm_from_frequency(frequency_hz)
-    flow = nominal_flow(rpm)
+    flow = nominal_flow(rpm, outlet_pressure)
     power = shaft_power(flow, outlet_pressure)
     sec = (power / flow) if flow else math.inf
 
-    worked = flow_worked(frequency_hz)
+    worked = flow_worked(frequency_hz, outlet_pressure)
     worked.update({
         "power": (rf"P = \frac{{16.7\,Q\,p_{{out}}}}{{k}}"
                   rf" = \frac{{16.7 \times {flow:.2f} \times {outlet_pressure:.1f}}}{{475}}"
@@ -214,7 +225,7 @@ def simulate(frequency_hz: float, outlet_pressure: float,
     result = PumpResult(
         frequency_hz=frequency_hz, rpm=rpm, outlet_pressure=outlet_pressure,
         inlet_pressure=inlet_pressure,
-        geometric_flow=theoretical_flow(rpm), flow=flow,
+        geometric_flow=theoretical_flow(rpm), leakage=leakage(outlet_pressure), flow=flow,
         shaft_power=power, specific_energy=sec,
         worked=worked,
     )
@@ -257,7 +268,7 @@ def interpret(r: PumpResult, measured: dict | None = None) -> list[tuple[str, st
 
     # --- what the model point itself means -----------------------------
     msgs.append(("info",
-        "The model point sits on the Danfoss reference by construction. Enter a "
+        "The model point is D·n less the calibrated leakage at this pressure. Enter a "
         "measured field reading to compare the real pump against it."))
 
     if not measured:
@@ -268,17 +279,17 @@ def interpret(r: PumpResult, measured: dict | None = None) -> list[tuple[str, st
     qm = measured.get("flow")
     if f and qm:
         rpm_m = rpm_from_frequency(f)
-        ref = nominal_flow(rpm_m)
+        ref = nominal_flow(rpm_m, measured.get("outlet_pressure") or r.outlet_pressure)
         gap = (qm - ref) / ref * 100.0 if ref else 0.0
         if abs(gap) <= FLOW_TOL:
             msgs.append(("ok",
-                f"Measured flow ({qm:.2f} m³/h) matches the Danfoss reference within "
-                f"{gap:+.1f}% at {rpm_m:.0f} rpm — the pump is delivering as specified."))
+                f"Measured flow ({qm:.2f} m³/h) matches the calibrated model within "
+                f"{gap:+.1f}% at {rpm_m:.0f} rpm — the pump is delivering as before."))
         elif gap < 0:
             msgs.append(("warn",
-                f"Measured flow is {abs(gap):.1f}% BELOW the reference at {rpm_m:.0f} rpm "
-                f"→ volumetric loss: internal slip or wear, suction starvation or "
-                f"cavitation, or a clogged inlet filter."))
+                f"Measured flow is {abs(gap):.1f}% BELOW the calibrated model at "
+                f"{rpm_m:.0f} rpm → more leakage than at calibration: internal wear, suction "
+                f"starvation or cavitation, or a clogged inlet filter."))
         elif qm > theoretical_flow(rpm_m):
             msgs.append(("warn",
                 f"Measured flow ({qm:.2f} m³/h) is above the geometric flow "
@@ -287,9 +298,9 @@ def interpret(r: PumpResult, measured: dict | None = None) -> list[tuple[str, st
                 f"reading is off — check the flow-meter calibration."))
         else:
             msgs.append(("info",
-                f"Measured flow is {gap:.1f}% ABOVE the manufacturer line but below the "
-                f"geometric flow D·n — less internal leakage than the catalogue pump, or "
-                f"a flow meter reading high."))
+                f"Measured flow is {gap:.1f}% ABOVE the calibrated model but below the "
+                f"geometric flow D·n — less leakage than at calibration, or a flow meter "
+                f"reading high."))
 
     # --- measured power vs the manufacturer reference -----------------
     pm = measured.get("power")
@@ -318,26 +329,28 @@ def interpret(r: PumpResult, measured: dict | None = None) -> list[tuple[str, st
 # ---------------------------------------------------------------------
 # Reference curves for plotting (manufacturer lines to compare against)
 # ---------------------------------------------------------------------
-def flow_reference(points: int = 33,
+def flow_reference(outlet_bar: float, points: int = 33,
                    hi_rpm: float | None = None) -> list[tuple[float, float]]:
-    """Manufacturer flow line (pp. 24–25): (rpm, flow), from the minimum speed
-    up to `hi_rpm` (default: the 1500 rpm maximum continuous speed). Points
-    above 1500 rpm extend the line beyond the manufacturer data."""
+    """Model flow line at a fixed outlet pressure: (rpm, D·n − c·p), from the
+    minimum speed up to `hi_rpm` (default 1500 rpm)."""
     lo, hi = v("min_rpm"), (v("rated_rpm") if hi_rpm is None else hi_rpm)
-    return [(lo + (hi - lo) * i / (points - 1),
-             nominal_flow(lo + (hi - lo) * i / (points - 1)))
-            for i in range(points)]
+    xs = [lo + (hi - lo) * i / (points - 1) for i in range(points)]
+    return [(x, nominal_flow(x, outlet_bar)) for x in xs]
+
+
+def manufacturer_reference(points: int = 17) -> list[tuple[float, float]]:
+    """Manufacturer flow–speed line (pp. 24–25), 700–1500 rpm only."""
+    lo, hi = v("min_rpm"), v("rated_rpm")
+    xs = [lo + (hi - lo) * i / (points - 1) for i in range(points)]
+    return [(x, manufacturer_flow(x)) for x in xs]
 
 
 def power_curve(rpm: float, points: int = 33) -> list[tuple[float, float]]:
-    """Power line (p. 26) at a fixed SPEED: (outlet pressure, shaft power).
-    The flow is fixed by the speed, so the line is straight in pressure and
-    passes through the model point."""
+    """Power line (p. 26) at a fixed SPEED: (outlet pressure, shaft power),
+    with the delivered flow falling as the leakage grows with pressure."""
     lo, hi = v("outlet_min"), v("outlet_max")
-    q = nominal_flow(rpm)
-    return [(lo + (hi - lo) * i / (points - 1),
-             shaft_power(q, lo + (hi - lo) * i / (points - 1)))
-            for i in range(points)]
+    xs = [lo + (hi - lo) * i / (points - 1) for i in range(points)]
+    return [(x, shaft_power(nominal_flow(rpm, x), x)) for x in xs]
 
 
 def power_reference(flow_m3h: float, points: int = 33) -> list[tuple[float, float]]:

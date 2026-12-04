@@ -27,8 +27,8 @@ PUMP = r"""flowchart TD
   subgraph A["1 · Shaft speed"]
     a["n = 30·f × 1480/1500 = 29.6·f<br/>(4-pole motor; slip of the Danfoss p. 26 point)"]
   end
-  subgraph B["2 · Delivered flow — manufacturer line (Danfoss pp. 24–25)"]
-    b["Q = 11.1 × n / 1500<br/>(leakage is inside the line)"]
+  subgraph B["2 · Delivered flow"]
+    b["geometric flow D·n = 137 cm³/rev × n (Danfoss p. 24)<br/>leakage = c · p (c calibrated on the 60 Hz runs)<br/>Q = D·n − c·p"]
   end
   subgraph E["3 · Power and energy"]
     e["shaft power = 16.7 × Q × p / 475<br/>specific energy = power / Q"]
@@ -76,7 +76,7 @@ MEMBRANE = r"""flowchart TD
   end
 
   subgraph S6["Step 6 · permeate quality — LIVE SOLVE"]
-    s6["Ks(T) = Ks25 · 1.03^(T−25)<br/>Cp = Cfc · Ks(T) / J<br/>rejection = 1 − Cp / Cf"]
+    s6["Ks(T) = Ks25 · 1.03^(T−25)   (plant Ks25, calibrated)<br/>Cp = Cfc · [(1 − σ) + Ks(T) / J]   (σ calibrated)<br/>rejection = 1 − Cp / Cf"]
   end
 
   subgraph S7["Step 7 · cross-flow velocity — LIVE SOLVE"]
@@ -139,11 +139,18 @@ COMPARISON = r"""flowchart TD
   subgraph B["2 · Conversions"]
     b["PSI → bar<br/>feed / brine EC under 1000 → read as mS/cm (× 1000)<br/>TDS = EC × k when no salinity row<br/>(k = 0.66 feed and brine, 0.50 permeate)<br/>K = P_brine / Q_brine²"]
   end
-  C["3 · User picks one experiment"]
-  subgraph D["4 · Simulation inputs"]
+  subgraph K["3 · Plant calibration"]
+    k1["run checks (measurements only):<br/>Qf ≤ D·n and (Pf + Pb)/2 − Δπ ≥ 10 bar"]
+    k2["60 Hz runs that pass → calibration<br/>other runs that pass → test"]
+    k3["fit on calibration runs:<br/>c — pump leakage<br/>σ, Ks25 — salt transport"]
+    k1 --> k2
+    k2 --> k3
+  end
+  C["4 · User picks one experiment<br/>(shown as calibration / test / excluded)"]
+  subgraph D["5 · Simulation inputs"]
     d["from the run: frequency f, resistance K,<br/>feed TDS, feed temperature<br/>fixed: ΔP_gauges = 4.48 bar (median, first campaign)"]
   end
-  subgraph E["5 · Solve the coupled plant"]
+  subgraph E["6 · Solve the coupled plant"]
     e1["guess feed pressure P (0.1–82.7 bar)"]
     e2["pump: Qf = flow(f, P)<br/>membrane at P − (ΔP_gauges − ΔPe)/2 → Qp<br/>Qb = Qf − Qp<br/>valve: K · Qb²"]
     e3{"K · Qb² = P − ΔP_gauges ?"}
@@ -151,10 +158,10 @@ COMPARISON = r"""flowchart TD
     e2 --> e3
     e3 -->|"no: bisection on P"| e2
   end
-  subgraph F["6 · Lab side"]
+  subgraph F["7 · Lab side"]
     f["measured: pressures, Qp, Qb, TDS<br/>derived: Qf = Qp + Qb, recovery, flux, rejection<br/>from workbook: power, SEC, β"]
   end
-  subgraph G["7 · Validity checks for this run"]
+  subgraph G["8 · Validity checks for this run"]
     g1{"NDP ≤ 0 ?"}
     g2{"NDP below 10 bar ?"}
     g3{"lab Qf above pump<br/>geometric flow ?"}
@@ -162,15 +169,16 @@ COMPARISON = r"""flowchart TD
   X1["Red: outside the model's range —<br/>no permeate predicted (low K)"]
   X2["Amber: low driving pressure —<br/>large relative errors"]
   X3["Amber: flow reading suspect"]
-  subgraph H["8 · Comparison table"]
+  subgraph H["9 · Comparison table"]
     h["lab | simulation | sim − lab | 100·(sim − lab)/|lab|<br/>Equation ↓ link on every row"]
   end
 
-  OUT["Page output<br/>• Inputs and fixed values, each with its source<br/>• Lab vs simulation table<br/>• Every simulated value's equation (IWA 2021 Steps 1–7)<br/>• Limits of the simulation"]
+  OUT["Page output<br/>• Calibration values and accuracy table (calibration vs test runs)<br/>• Inputs and fixed values, each with its source<br/>• Lab vs simulation table<br/>• Every simulated value's equation (IWA 2021 Steps 1–7)<br/>• Limits of the simulation"]
 
   IN --> a
   a --> b
-  b --> C
+  b --> k1
+  k3 --> C
   C --> d
   d --> e1
   e3 -->|yes| f
@@ -193,25 +201,25 @@ COMPARISON = r"""flowchart TD
 # (tag, title, description, mermaid source, measured height in px)
 CHARTS = [
     ("Block 1 · core/pump.py", "Pump — speed → flow → power",
-     "Positive-displacement pump: flow from the manufacturer flow–speed line at the motor "
-     "speed (leakage inside the line); power from the Danfoss calc-factor. Page charts: flow "
-     "vs speed (dashed above 1500 rpm = extrapolated) and power vs pressure at the current "
-     "speed.", PUMP, 1000),
+     "Positive-displacement pump: geometric flow at the motor speed less a leakage "
+     "proportional to the outlet pressure (coefficient calibrated on the 60 Hz runs); power "
+     "from the Danfoss calc-factor. Page charts: flow vs speed (model, with the Danfoss line "
+     "dashed) and power vs pressure at the current speed.", PUMP, 1146),
     ("Block 2 · core/membrane.py", "Membrane — IWA 2021 design procedure, new element",
      "IWA 2021 steps in report order. Step 3 runs once at import; the live solve is Steps "
-     "5 → 6 → 7. The installed element is new, so Kw and Ks stay at their standard-test "
-     "values. Page charts: flux and rejection vs feed pressure, flux vs temperature and vs "
-     "salinity.", MEMBRANE, 2000),
+     "5 → 6 → 7. Kw is the standard-test value; the salt transport (σ, Ks) is calibrated on "
+     "the 60 Hz runs. Page charts: flux and rejection vs feed pressure, flux vs temperature "
+     "and vs salinity.", MEMBRANE, 2183),
     ("Block 3 · core/valve.py", "Valve — measured resistance → back-pressure",
      "The hand-wheel position is not measured, so the valve enters by its measured resistance "
      "K. No opening %, Cv curve or cavitation model is assumed. Page charts: back-pressure vs "
      "brine flow at the current K (grey dots = first-campaign runs) and back-pressure vs K at "
      "the current brine flow.", VALVE, 1306),
     ("Block 4 · experiments_page.py + core/experiments.py", "Simulation & experiments comparison",
-     "Reads the lab workbook as it is, drives the coupled plant with one experiment's frequency, "
-     "valve resistance and feed conditions, and sets the simulated results beside the lab "
-     "values with the difference only. Validity checks flag runs the model cannot predict "
-     "(low K) or whose flow readings exceed the pump's capacity.", COMPARISON, 3533),
+     "Reads the lab workbook as it is, fits the three plant parameters on the 60 Hz runs, "
+     "drives the coupled plant with one experiment's frequency, valve resistance and feed "
+     "conditions, and sets the simulated results beside the lab values. Validity checks flag runs the model cannot predict "
+     "(low K) or whose flow readings exceed the pump's capacity.", COMPARISON, 4294),
 ]
 
 _FRAME = """<!doctype html><html><head><meta charset="utf-8">
@@ -250,7 +258,7 @@ def render() -> None:
                "shows. Rectangles are calculations, diamonds are decisions or iterations, the "
                "bold box is the block's output. Sources in the code: ESS = SWC4 MAX spec sheet, "
                "IWA 2021 = Salinas-Rodríguez et al., Ch. 9, Danfoss = APP 11-13 manual, measured = plant runs.")
-    st.info("The Full-system chart is not drawn yet. The comparison chart (Block 4, step 5) "
+    st.info("The Full-system chart is not drawn yet. The comparison chart (Block 4, step 6) "
             "already shows the coupled solve it uses.")
     for tag, title, desc, src, height in CHARTS:
         with st.container(border=True):

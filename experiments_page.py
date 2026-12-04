@@ -13,7 +13,11 @@ The full coupled plant (core.system.simulate) is driven by the two knobs and
 the feed conditions taken from the workbook. The valve knob is the run's
 measured resistance K = P_brine / Q_brine² (the hand-wheel position is never
 recorded), so the brine pressure is an input in disguise and its comparison
-row is labelled as such. No parameter is adjusted.
+row is labelled as such.
+
+Three plant parameters (pump leakage c, salt reflection σ, plant Ks) are
+fitted to the workbook's 60 Hz runs when it is loaded (core/calibration.py)
+and checked on the other runs; the page shows which runs are which.
 """
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ import math
 
 import streamlit as st
 
+from core import calibration as C
 from core import experiments as X
 from core import membrane, pump, valve
 from core import system as S
@@ -102,8 +107,14 @@ def _parse(data: bytes):
     return X.load_workbook(data)
 
 
+@st.cache_data(show_spinner=False)
+def _fit(data: bytes):
+    return C.fit(X.load_workbook(data))
+
+
 @st.cache_data(show_spinner="Solving the coupled plant…")
-def _solve(freq: float, k: float, tds: float, temp: float):
+def _solve(freq: float, k: float, tds: float, temp: float, cal_key: tuple):
+    # cal_key = (c, σ, Ks25): part of the cache key, so a new calibration re-solves
     r = S.simulate(freq, k, tds, temp)
     # the membrane result at the solved point (element inlet pressure) comes
     # with the system result, so its IWA 2021 working can be shown
@@ -169,19 +180,20 @@ def _inputs(e: X.Experiment) -> None:
         + kv("Feed temperature", _fmt(e.feed_temperature, 1), "°C")
         + '</div>'
     )
-    mp = membrane.PARAMS
+    cal = C.current()
     fixed = (
         '<div class="fx-box"><h4>Fixed model values</h4>'
-        '<p class="sub">Same for every run; not adjusted to the results.</p>'
+        '<p class="sub">Same for every run.</p>'
         + kv("Feed − brine gauge ΔP", f"{S.DP_GAUGES:.2f}", "bar")
         + '<p class="sub" style="margin:0 0 .3rem">Measured: median of the first campaign '
           '(Exp 1–9)</p>'
-        + kv("Salt rejection, new element", f"{mp['SR'].value*100:.1f}", "%")
-        + '<p class="sub" style="margin:0 0 .3rem">SWC4 MAX spec sheet (standard test) — '
-          'the installed element is new</p>'
-        + kv("Pump flow at 1500 rpm", f"{pump.v('rated_flow'):.1f}", "m³/h")
-        + '<p class="sub" style="margin:0 0 .3rem">Danfoss manual pp. 24–25 — '
-          'manufacturer flow–speed line</p>'
+        + kv("Water permeability K<sub>w,25</sub>", f"{membrane.KW25:.3f}", "L/m²·h·bar")
+        + '<p class="sub" style="margin:0 0 .3rem">SWC4 MAX standard test (IWA 2021 Step 3) '
+          '— the installed element is new</p>'
+        + kv("Pump leakage c", f"{cal.leak_coeff:.4f}", "m³/h per bar")
+        + kv("Salt reflection σ", f"{cal.sigma:.5f}", "–")
+        + kv("Plant K<sub>s,25</sub>", f"{cal.ks25:.4f}", "L/m²·h")
+        + f'<p class="sub" style="margin:0 0 .3rem">Calibrated: {cal.source}</p>'
         + '</div>'
     )
     cards = drive + cond + (fixed if SHOW_MODEL_DEFAULTS else "")
@@ -257,9 +269,9 @@ def _equations(r, mr, vr) -> dict:
             "brine pressure, so this value tracks the lab figure by construction.",
             pick(vr.worked, "dp") + pick(sw, "brine_p")),
         "feed_flow": (
-            "Positive-displacement pump: manufacturer flow–speed line (Danfoss pp. 24–25) "
-            "at the shaft speed of the 4-pole motor; leakage is inside that line.",
-            pick(sw, "rpm", "qfeed")),
+            "Positive-displacement pump: geometric flow at the shaft speed of the 4-pole "
+            "motor, less the internal leakage c·p (c calibrated on the 60 Hz runs).",
+            pick(sw, "rpm", "qgeo", "leak", "qfeed")),
         "permeate_flow": (
             "IWA 2021 Step 5 at the element inlet pressure: water permeability at T, net driving "
             "pressure, flux, then permeate flow.",
@@ -270,8 +282,9 @@ def _equations(r, mr, vr) -> dict:
         "recovery": ("Permeate over feed.", pick(sw, "recovery")),
         "flux": ("IWA 2021 Step 5 — solution-diffusion water flux.", pick(s5, "kwT", "ndp", "flux")),
         "permeate_tds": (
-            "IWA 2021 Step 6, flux-effect form: salt permeability Ks(T) of the new element "
-            "(standard-test value) diluted by the flux J.",
+            "IWA 2021 Step 6 flux law plus the convective term of Spiegler–Kedem: plant Ks(T) "
+            "diluted by the flux J, plus the fraction (1 − σ) carried with the water. σ and "
+            "Ks are calibrated on the 60 Hz runs.",
             pick(s6, "ksT", "cp_flux")),
         "brine_tds": ("IWA 2021 Step 5 — concentration build-up at the solved recovery.",
                       pick(s5, "cc")),
@@ -349,15 +362,19 @@ def _limitations() -> None:
         "so the brine-pressure row is not an independent test, and the feed-pressure "
         "prediction leans on it. A true test of the valve law needs K from one run used to "
         "predict another at a different frequency with the hand-wheel untouched.\n"
+        "- **Calibration on few runs.** c, σ and Ks are fitted to five 60 Hz runs and "
+        "checked on three 55 Hz runs, all with one element and one feed water. More runs, "
+        "and runs at other conditions, are what make the check stronger.\n"
         "- **Pump above its rated speed.** The plant runs at 60 Hz (≈ 1780 rpm; 55 Hz "
-        "≈ 1630 rpm in the frequency tests); the Danfoss line stops at 1500 rpm, so the "
-        "pump flow is an extrapolation of that line. Shaft speed is not measured.\n"
+        "≈ 1630 rpm in the frequency tests), beyond the 1500 rpm of the Danfoss data; the "
+        "leakage is calibrated at these speeds. Shaft speed is not measured.\n"
         "- **Fixed gauge loss.** ΔP = 4.48 bar is the median of the first campaign; the "
         "measured value varies from run to run (3.5–8.6 bar), which shifts the predicted "
         "pressure.\n"
-        "- **Membrane at catalogue values.** The element is new; Kw and Ks are the "
-        "standard-test values, not calibrated to this element (the spec sheet allows "
-        "±15 % between elements). The permeate TDS is very sensitive to Ks.\n"
+        "- **Plant salt permeability.** The calibrated Ks is ≈ 1.7 × the catalogue value "
+        "(spec sheet: ±15 % between elements) — a real property of this element at these "
+        "early hours of operation, or a seal or conductivity issue; to be rechecked with "
+        "later runs. Kw is the catalogue value.\n"
         "- **Salinity from conductivity.** TDS = EC × k with fixed k (0.66 feed and brine, "
         "0.50 permeate); errors in k pass straight into the osmotic pressure and the "
         "permeate TDS.\n"
@@ -390,6 +407,100 @@ def _full_steps(mr) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 2 — calibration and validation summary
+# ---------------------------------------------------------------------------
+SUMMARY = [("operating_pressure", "Feed pressure"), ("feed_flow", "Feed flow"),
+           ("permeate_flow", "Permeate flow"), ("recovery", "Recovery"),
+           ("permeate_tds", "Permeate TDS")]
+ROLE_TEXT = {"calibration": "Calibration", "test": "Test", "excluded": "Excluded"}
+
+
+def _cal_key() -> tuple:
+    c = C.current()
+    return (c.leak_coeff, c.sigma, c.ks25)
+
+
+def _errors(wb) -> dict[int, dict]:
+    """% error (sim − lab)/lab for the summary outputs, every runnable experiment."""
+    out = {}
+    for e in wb.experiments:
+        if not all(_ok(x) for x in (e.frequency, e.valve_resistance, e.feed_tds,
+                                    e.feed_temperature)):
+            continue
+        r, mr, _ = _solve(e.frequency, e.valve_resistance, e.feed_tds,
+                          e.feed_temperature, _cal_key())
+        sim, lab = _sim_values(r, mr), X.lab_results(e, area=membrane.p("area"))
+        out[e.number] = {k: (100.0 * (sim[k] - lab[k].value) / abs(lab[k].value)
+                             if _ok(sim[k]) and lab[k] and _ok(lab[k].value) and lab[k].value
+                             else None) for k, _ in SUMMARY}
+    return out
+
+
+def _calibration(wb, cal: C.Calibration) -> None:
+    def kv(k, v, u):
+        return f'<div class="fx-kv"><span class="k">{k}</span><span class="v">{v}<small>{u}</small></span></div>'
+    st.caption("Three quantities belong to this pump and this element and are in no data "
+               "sheet. They are fitted to the runs at the plant's normal frequency "
+               f"({C.NORMAL_HZ:.0f} Hz) and checked on the runs at other frequencies. A run "
+               "enters neither group if its measurements fail a physical check.")
+    cards = (
+        '<div class="fx-box drive"><h4>Pump — internal leakage</h4>'
+        '<p class="sub">Q = D·n − c·p</p>'
+        + kv("Leakage coefficient c", f"{cal.leak_coeff:.4f}", "m³/h per bar")
+        + kv("Leakage at 60 bar", f"{cal.leak_coeff*60:.2f}", "m³/h")
+        + '</div>'
+        '<div class="fx-box drive"><h4>Membrane — salt transport</h4>'
+        '<p class="sub">C<sub>p</sub> = C<sub>fc</sub>[(1 − σ) + K<sub>s</sub>(T)/J]</p>'
+        + kv("Reflection coefficient σ", f"{cal.sigma:.5f}", "–")
+        + kv("Plant K<sub>s,25</sub>", f"{cal.ks25:.4f}", "L/m²·h")
+        + kv("Catalogue K<sub>s,25</sub>", f"{membrane.KS25:.4f}", "L/m²·h")
+        + '</div>'
+    )
+    st.markdown(f'<div class="fx-grid">{cards}</div>', unsafe_allow_html=True)
+    w = C.worked(cal)
+    with st.expander("How the three values are fitted"):
+        st.markdown("**Leakage** — least squares through the origin on D·n − Q<sub>f</sub> "
+                    "against the feed pressure:", unsafe_allow_html=True)
+        st.latex(w["leak"])
+        st.markdown("**Salt transport** — linear least squares of C<sub>p</sub>/C<sub>fc</sub> "
+                    "on 1.03<sup>T−25</sup>/J (C<sub>fc</sub> from the measured recovery):",
+                    unsafe_allow_html=True)
+        st.latex(w["salt"])
+        st.markdown(
+            "**Run checks** (measurements only, no model): "
+            "a. measured feed flow ≤ geometric flow D·n; "
+            f"b. measured net driving pressure (P<sub>f</sub>+P<sub>b</sub>)/2 − Δπ ≥ "
+            f"{C.MIN_NDP:.0f} bar.", unsafe_allow_html=True)
+
+    errs = _errors(wb)
+    rows = []
+    for rf in cal.runs:
+        er = errs.get(rf.number, {})
+        cells = "".join(f"<td>{er[k]:+.1f} %</td>" if er.get(k) is not None else "<td>—</td>"
+                        for k, _ in SUMMARY)
+        note = f'<span class="basis">{rf.reason}</span>' if rf.reason else ""
+        rows.append(f"<tr><td>Exp {rf.number}</td><td>{rf.frequency:.0f} Hz</td>"
+                    f"<td>{ROLE_TEXT[rf.role]}{note}</td>{cells}</tr>")
+    for role in ("calibration", "test"):
+        nums = [rf.number for rf in cal.runs if rf.role == role]
+        if not nums:
+            continue
+        cells = []
+        for k, _ in SUMMARY:
+            v = [abs(errs[n][k]) for n in nums if errs.get(n, {}).get(k) is not None]
+            cells.append(f"<td><b>{100 - sum(v)/len(v):.1f} %</b></td>" if v else "<td>—</td>")
+        rows.append(f'<tr><td colspan="3"><b>Accuracy — {ROLE_TEXT[role].lower()} runs '
+                    f'({len(nums)})</b></td>{"".join(cells)}</tr>')
+    head = ("<tr><th>Run</th><th>Hz</th><th>Role</th>"
+            + "".join(f"<th>{lbl}</th>" for _, lbl in SUMMARY) + "</tr>")
+    st.markdown(f'<div class="fx-wrap"><table class="fx-cmp">{head}{"".join(rows)}</table></div>',
+                unsafe_allow_html=True)
+    st.caption("Each cell: 100 · (simulation − lab) / |lab|. Accuracy = 100 − mean |error| "
+               "over the group. The test-run accuracy is the honest figure: those runs were "
+               "not used in the fit. Excluded runs are shown for completeness.")
+
+
+# ---------------------------------------------------------------------------
 # page
 # ---------------------------------------------------------------------------
 def render(controls: dict | None = None, feed: dict | None = None) -> None:
@@ -415,8 +526,21 @@ def render(controls: dict | None = None, feed: dict | None = None) -> None:
         st.error(f"The file could not be opened as a workbook ({type(err).__name__}: {err}).")
         return
 
-    # 2 — experiment
-    _step(2, "Choose the experiment")
+    # 2 — calibration
+    _step(2, "Plant calibration and validation")
+    try:
+        cal = _fit(up.getvalue())
+    except C.CalibrationError as err:
+        cal = None
+        st.warning(f"The plant parameters could not be fitted to this workbook ({err}). "
+                   "The model uses the stored calibration instead.")
+    st.session_state["calibration"] = cal
+    C.use(cal)
+    if cal:
+        _calibration(wb, cal)
+
+    # 3 — experiment
+    _step(3, "Choose the experiment")
     st.caption(f"{wb.count} experiments found on sheet “{wb.sheet}”.")
     labels = [e.label for e in wb.experiments]
     pills = getattr(st, "pills", None)
@@ -426,16 +550,23 @@ def render(controls: dict | None = None, feed: dict | None = None) -> None:
     else:
         choice = st.selectbox("Experiment", labels, label_visibility="collapsed")
     e = wb.experiments[labels.index(choice)]
+    role = C.current().role(e.number)
+    if cal:
+        st.caption(f"{e.label} is a **{ROLE_TEXT[role].lower()}** run"
+                   + (" — it was used to fit the plant parameters." if role == "calibration" else
+                      " — it was not used in the fit." if role == "test" else
+                      f" — {C.current().excluded.get(e.number, 'it fails a run check')}."))
 
-    # 3 — inputs
-    _step(3, f"Simulation inputs for {e.label}")
+    # 4 — inputs
+    _step(4, f"Simulation inputs for {e.label}")
     _inputs(e)
     if not all(_ok(x) for x in (e.frequency, e.valve_resistance, e.feed_tds, e.feed_temperature)):
         st.error(f"{e.label} is missing an input (frequency, brine pressure / flow, feed TDS "
                  "or temperature), so it cannot be simulated.")
         return
 
-    r, mr, vr = _solve(e.frequency, e.valve_resistance, e.feed_tds, e.feed_temperature)
+    r, mr, vr = _solve(e.frequency, e.valve_resistance, e.feed_tds, e.feed_temperature,
+                       _cal_key())
     if not r.converged:
         st.info("The solver found no pressure balance inside 0.1–82.7 bar for these "
                 "inputs; the values below are at the nearest bound.")
@@ -447,18 +578,18 @@ def render(controls: dict | None = None, feed: dict | None = None) -> None:
     sim = _sim_values(r, mr)
     lab = X.lab_results(e, area=membrane.p("area"))
 
-    # 4 — comparison
-    _step(4, "Lab vs simulation")
+    # 5 — comparison
+    _step(5, "Lab vs simulation")
     _validity(e, r, mr, lab)
     _comparison(sim, lab)
 
-    # 5 — equations
-    _step(5, "How each simulated value was calculated")
+    # 6 — equations
+    _step(6, "How each simulated value was calculated")
     st.caption(f"Every line is the model's own equation with {e.label}'s numbers substituted.")
     _equation_section(_equations(r, mr, vr), lab)
     st.markdown("")
     _full_steps(mr)
 
-    # 6 — limits
-    _step(6, "Limits of the simulation")
+    # 7 — limits
+    _step(7, "Limits of the simulation")
     _limitations()

@@ -19,14 +19,22 @@ the book derives from the element's standard test.
 
 Condition of the installed element
 ----------------------------------
-The installed element is new. Kw and Ks are used at the values derived from
-its standard test (Step 3); no ageing factor is applied. simulate() keeps a
-`salt_passage` multiplier (1.0 = new element) for what-if runs only.
+The installed element is new. Kw is the standard-test value (Step 3). The
+salt transport is calibrated to the plant (core/calibration.py): Step 6 adds
+the convective term of Spiegler–Kedem (1966) to the IWA 2021 flux law,
+
+    Cp = Cfc · [ (1 − σ) + Ks(T) / J ],
+
+with σ and the plant Ks,25 fitted to the 60 Hz runs. With σ = 1 and the
+catalogue Ks,25 it is the IWA 2021 law exactly (used by the tests).
+`salt_passage` multiplies Ks for what-if runs only (1.0 = as calibrated).
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+
+from core import calibration
 
 ESS = "Hydranautics SWC4 MAX element specification sheet"
 IWA = "IWA 2021"
@@ -215,10 +223,18 @@ def kw_at(temperature: float) -> float:
     return KW25 * p("temp_coeff") ** (temperature - 25.0)
 
 
-def ks_at(temperature: float, salt_passage: float = 1.0) -> float:
-    """Salt permeability at temperature, with a salt-passage multiplier
-    (1.0 = new element): Ks(T) = Ks25 · f_sp · 1.03^(T−25)."""
-    return KS25 * salt_passage * p("temp_coeff") ** (temperature - 25.0)
+def ks_at(temperature: float, salt_passage: float = 1.0,
+          ks25: float | None = None) -> float:
+    """Salt permeability at temperature: Ks(T) = Ks25 · f_sp · 1.03^(T−25).
+    Ks25 is the plant value (core/calibration.py) unless `ks25` is given."""
+    base = calibration.current().ks25 if ks25 is None else ks25
+    return base * salt_passage * p("temp_coeff") ** (temperature - 25.0)
+
+
+def salt_params() -> tuple[float, float]:
+    """(σ, Ks25) the model uses now: the plant calibration."""
+    c = calibration.current()
+    return c.sigma, c.ks25
 
 
 # ---------------------------------------------------------------------
@@ -343,37 +359,51 @@ def step5_flows_recovery_beta(feed_pressure: float, feed_tds: float, temperature
 
 
 def step6_permeate_quality(cfc: float, flux: float, temperature: float,
-                           feed_tds: float, salt_passage: float = 1.0) -> dict:
+                           feed_tds: float, salt_passage: float = 1.0,
+                           sigma: float | None = None,
+                           ks25: float | None = None) -> dict:
     """Step 6 — permeate quality, two formulations side by side (IWA 2021 p. 259):
 
         Cp (constant SR)  = Cfc · (1 − SR)
-        Cp (flux effect)  = Cfc · Ks(T) / J      ← the one simulate() uses
+        Cp (flux effect)  = Cfc · [ (1 − σ) + Ks(T) / J ]   ← the one simulate() uses
         rejection         = 1 − Cp_flux / Cf
 
-    `salt_passage` multiplies Ks (1.0 = new element, the installed one).
+    σ and Ks25 default to the plant calibration (core/calibration.py); with
+    σ = 1 the flux-effect line is the IWA 2021 law Cfc·Ks(T)/J.
+    `salt_passage` multiplies Ks for what-if runs (1.0 = as calibrated).
     """
+    sig_c, ks_c = salt_params()
+    sigma = sig_c if sigma is None else sigma
+    ks25 = ks_c if ks25 is None else ks25
     sr = p("SR")
-    Ks = ks_at(temperature, salt_passage)
+    Ks = ks_at(temperature, salt_passage, ks25)
     Cp_const = cfc * (1.0 - sr)
-    Cp = (cfc * Ks / flux) if flux > 0 else 0.0
+    # IWA term first, convective term added: with σ = 1 the IWA value is unchanged bit for bit
+    Cp = (cfc * Ks / flux + cfc * (1.0 - sigma)) if flux > 0 else 0.0
     rejection = (1.0 - Cp / feed_tds) if feed_tds > 0 else 0.0
     if salt_passage == 1.0:
-        ks_str = (rf"K_s(T) = K_{{s,25}}\cdot 1.03^{{T-25}} = {KS25:.3f}\cdot 1.03^{{{temperature:.0f}-25}}"
+        ks_str = (rf"K_s(T) = K_{{s,25}}\cdot 1.03^{{T-25}} = {ks25:.3f}\cdot 1.03^{{{temperature:.0f}-25}}"
                   rf" = {Ks:.3f}\ \mathrm{{L/m^2 h}}")
     else:
-        ks_str = (rf"K_s(T) = K_{{s,25}}\,f_{{sp}}\cdot 1.03^{{T-25}} = {KS25:.3f}\times {salt_passage:.2f}"
+        ks_str = (rf"K_s(T) = K_{{s,25}}\,f_{{sp}}\cdot 1.03^{{T-25}} = {ks25:.3f}\times {salt_passage:.2f}"
                   rf"\cdot 1.03^{{{temperature:.0f}-25}} = {Ks:.3f}\ \mathrm{{L/m^2 h}}")
+    if sigma == 1.0:
+        cp_str = (rf"C_p = \frac{{C_{{fc}}\,K_s(T)}}{{J}} = \frac{{{cfc:.0f}\times {Ks:.3f}}}{{{flux:.1f}}}"
+                  rf" = {Cp:.1f}\ \mathrm{{mg/L}}")
+    else:
+        cp_str = (rf"C_p = C_{{fc}}\left[(1-\sigma) + \frac{{K_s(T)}}{{J}}\right]"
+                  rf" = {cfc:.0f}\left[{1 - sigma:.5f} + \frac{{{Ks:.3f}}}{{{flux:.1f}}}\right]"
+                  rf" = {Cp:.1f}\ \mathrm{{mg/L}}")
     worked = {
         "ksT": ks_str,
         "cp_const": (rf"C_p = C_{{fc}}(1-SR) = {cfc:.0f}\times {1 - sr:.3f} = {Cp_const:.1f}"
                      rf"\ \mathrm{{mg/L}}"),
-        "cp_flux": (rf"C_p = \frac{{C_{{fc}}\,K_s(T)}}{{J}} = \frac{{{cfc:.0f}\times {Ks:.3f}}}{{{flux:.1f}}}"
-                    rf" = {Cp:.1f}\ \mathrm{{mg/L}}"),
+        "cp_flux": cp_str,
         "rej": (rf"\text{{rejection}} = 1 - C_p/C_f = 1 - {Cp:.1f}/{feed_tds:.0f}"
                 rf" = {rejection*100:.2f}\%"),
     }
     return dict(Cp_const_sr=Cp_const, Cp_flux_effect=Cp, rejection=rejection, Ks=Ks,
-                worked=worked)
+                sigma=sigma, worked=worked)
 
 
 def step7_crossflow_velocity(qf: float, qc: float) -> dict:
@@ -448,8 +478,8 @@ def simulate(feed_pressure: float, feed_tds: float, temperature: float,
     are evaluated at the solved flux and recovery only so their worked
     substitutions can be shown — they do not feed back into the result.
 
-    salt_passage multiplies Ks; 1.0 is a new element, which is the installed
-    element. Other values are for what-if runs only.
+    σ and Ks25 come from the plant calibration (core/calibration.py);
+    salt_passage multiplies Ks for what-if runs only (1.0 = as calibrated).
     """
     s5 = step5_flows_recovery_beta(feed_pressure, feed_tds, temperature, feed_flow)
     s6 = step6_permeate_quality(s5["Cfc"], s5["J"], temperature, feed_tds, salt_passage)
@@ -540,8 +570,8 @@ def interpret(r: MembraneResult, measured: dict | None = None) -> list[tuple[str
     msgs: list[tuple[str, str]] = []
     if r.salt_passage != 1.0:
         msgs.append(("info",
-            f"What-if run: salt permeability × {r.salt_passage:.2f}. The installed element "
-            f"is new (factor 1.0). Enter a measured reading to compare."))
+            f"What-if run: salt permeability × {r.salt_passage:.2f} of the calibrated "
+            f"value. Enter a measured reading to compare."))
     else:
         msgs.append(("info",
             "The model is a new element (catalogue Kw and Ks). Enter a measured reading "
@@ -559,7 +589,7 @@ def interpret(r: MembraneResult, measured: dict | None = None) -> list[tuple[str
         gap = (J_meas - clean.flux) / clean.flux * 100.0 if clean.flux else 0.0
         if abs(gap) <= FLUX_TOL:
             msgs.append(("ok",
-                f"Measured flux ({J_meas:.1f} LMH) matches the clean-element reference "
+                f"Measured flux ({J_meas:.1f} LMH) matches the model reference "
                 f"within {gap:+.1f}% — the membrane is performing as specified."))
         elif gap < 0:
             msgs.append(("warn",
@@ -578,7 +608,7 @@ def interpret(r: MembraneResult, measured: dict | None = None) -> list[tuple[str
         if gap > 0 and gap_pct > REJ_TOL:
             msgs.append(("warn",
                 f"Measured permeate TDS ({cpm:.0f} mg/L) is higher than the reference "
-                f"({clean.permeate_tds:.0f} mg/L) → more salt passage than a new element: "
+                f"({clean.permeate_tds:.0f} mg/L) → more salt passage than at calibration: "
                 f"check the permeate conductivity reading and the O-ring seals."))
         else:
             msgs.append(("ok",

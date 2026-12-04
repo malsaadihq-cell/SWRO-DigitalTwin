@@ -18,15 +18,17 @@ single-element solution-diffusion laws apply.
 
 ## Hardware
 - Pump: Danfoss APP 11 / 1500 (axial-piston positive-displacement, code 180B3211)
-  - Delivered flow = manufacturer line Q = 11.1·n/1500 (manual pp. 24–25),
-    leakage inside the line, no pressure effect; calc factor k = 475 (p. 26)
-  - D = 137 cm³/rev kept only for the geometric-flow check (measured Qf > D·n)
+  - Delivered flow Q = D·n − c·p, D = 137 cm³/rev (p. 24); leakage coefficient
+    c CALIBRATED on the 60 Hz runs (core/calibration.py); calc factor k = 475 (p. 26)
+  - Manufacturer line Q = 11.1·n/1500 (pp. 24–25) shown only as a reference
   - 4-pole motor, 30·f synchronous, slip 1480/1500 (p. 26) → 29.6·f;
     normal operation 60 Hz ≈ 1776 rpm (above the 1500 rpm max — flagged);
     55 Hz runs were frequency tests. No rpm reading exists at the plant.
 - Membrane: Hydranautics SWC4 MAX (single element, 8"×40", 40.9 m²)
   - SR = 99.8% (99.7% min), Kw ≈ 0.99 L/m²·bar·h, Ks ≈ 0.056 L/m²·h (at 25°C)
-  - Installed element is NEW: Kw, Ks at the standard-test values, no ageing
+  - Installed element is NEW: Kw at the standard-test value, no ageing
+  - Salt transport CALIBRATED: Cp = Cfc·[(1 − σ) + Ks(T)/J] (IWA 2021 Step 6 +
+    Spiegler–Kedem convective term); σ and plant Ks25 fitted on the 60 Hz runs
   - Max pressure drop per element 15 psi (≈1.0 bar)
 - Valve: brine outlet 198-VBR-001 (NORITON 1½″, CF8M, Class 600), turned by
   hand, position NOT measured → described by its measured resistance
@@ -35,9 +37,19 @@ single-element solution-diffusion laws apply.
   measured gap between them ≈ 4.5 bar (median Exp 1–9)
 - Operating target: Cf = 41,000 mg/L, T = 25 °C, R ≈ 10%
 
+## Calibration (core/calibration.py) — part of the modelling
+- Three plant parameters: pump leakage c, salt reflection σ, plant Ks25
+- Run checks from measurements only: Qf ≤ D·n, (Pf+Pb)/2 − Δπ ≥ 10 bar
+- 60 Hz runs that pass → calibration; other passing runs → test (validation)
+- Fitted when a workbook is loaded on the experiments page; DEFAULT = fit of
+  experiments_Data_1-13.xlsx (cal Exp 1,4,5,6,9; test Exp 11,12,13)
+- Report the TEST-run accuracy, never the calibration-run accuracy, as the result
+- IWA 2021 tests run with catalogue salt transport (σ = 1, catalogue Ks25)
+
 ## Repository layout
 - `core/` — physics models, each block self-contained
   - `pump.py`, `membrane.py`, `valve.py` — standalone component models
+  - `calibration.py` — fits the three plant parameters (c, σ, Ks25) to the workbook runs
   - `system.py` — couples the three; solves the single operating pressure
   - `modes.py` — operating-mode definitions
   - `experiments.py` — reads the lab workbook (sheet "Readings")

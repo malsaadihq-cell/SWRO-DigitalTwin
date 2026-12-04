@@ -64,7 +64,7 @@ def render() -> None:
     core = _cell("Model core", "Pump, membrane &amp; valve equations, from manufacturer data.")
     solver = _cell("Solver", "Couples the three blocks through one balancing pressure &#8594; operating point.")
     analysis = _cell("Analysis", "KPIs, performance curves &amp; the best operating window.")
-    calib = _cell("Calibration", "Tunes A, B, Cv, efficiency to match this specific plant.")
+    calib = _cell("Calibration", "Fits pump leakage and membrane salt transport to the 60 Hz runs; checked on the others.")
     valid = _cell("Validation &amp; uncertainty", "Error band + threshold — a real change vs measurement noise.")
     assume = _cell("Assumptions &amp; limits", "Steady-state, single element, and the valid range.")
     diag = _cell("Diagnosis", "Model vs measured — a gap past the threshold flags wear or fouling.")

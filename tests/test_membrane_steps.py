@@ -1,5 +1,7 @@
 """Membrane block as IWA 2021 / report Chapter 4 Steps 1–7.
 
+These tests check the IWA 2021 procedure itself, so they run with the
+catalogue salt transport (σ = 1, catalogue Ks25), not the plant calibration.
 Reference values are the report's membrane tables (rounded as printed).
 Where the report states no tolerance, ±1 % is used — the report rounds
 to 2–3 significant figures.
@@ -11,9 +13,18 @@ from pathlib import Path
 
 import pytest
 
+from core import calibration as C
 from core import membrane as m
 
 REL = 0.01
+
+
+@pytest.fixture(autouse=True)
+def catalogue_salt_transport():
+    C.use(C.Calibration(leak_coeff=C.DEFAULT.leak_coeff, sigma=1.0, ks25=m.KS25,
+                        source="catalogue (tests)"))
+    yield
+    C.use(None)
 BASELINE = Path(__file__).parent / "data" / "simulate_baseline.json"
 
 

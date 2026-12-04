@@ -11,6 +11,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from core import calibration
 from core import membrane as m
 
 LINE = "#285A7A"      # steel blue — reference line / active block
@@ -28,7 +29,8 @@ def _kpi_row(r: m.MembraneResult) -> None:
     c2.metric("Permeate flux (LMH)", f"{r.flux:.1f}",
               help="J = water permeability × net driving pressure.")
     c3.metric("Salt rejection (%)", f"{r.rejection*100:.2f}",
-              help="1 − Cp/Cf, with Cp = Cfc·Ks(T)/J  (IWA 2021, p. 252).")
+              help="1 − Cp/Cf, with Cp = Cfc·[(1 − σ) + Ks(T)/J]: IWA 2021 flux law (p. 259) "
+                   "plus the Spiegler–Kedem convective term; σ and Ks calibrated to the plant.")
     c4.metric("Recovery (%)", f"{r.recovery*100:.1f}",
               help="R = Qp / Qf (feed flow you entered).")
 
@@ -99,7 +101,10 @@ def _steps(r: m.MembraneResult) -> None:
 
     with st.expander("Step 6 — Permeate quality (constant SR vs flux effect)", expanded=False):
         st.caption("IWA 2021, p. 259 · two formulations side by side.")
-        st.markdown("*Salt permeability of the installed (new) element*")
+        st.markdown("*Salt transport of the installed element — calibrated to the plant*")
+        st.caption(f"Catalogue Ks,25 from Step 3 = {m.KS25:.4f} L/m²·h. The plant values "
+                   f"σ = {m.salt_params()[0]:.5f} and Ks,25 = {m.salt_params()[1]:.4f} L/m²·h "
+                   f"are fitted to the 60 Hz runs ({calibration.current().source}).")
         _latex(w["step6"], ("ksT",))
         c1, c2 = st.columns(2)
         with c1:
@@ -112,7 +117,9 @@ def _steps(r: m.MembraneResult) -> None:
         st.caption("The constant-SR form ignores the operating point. The flux-effect form "
                    "follows solution-diffusion: the salt that diffuses across (Ks) is "
                    "diluted by the water flux J, so permeate quality worsens at low "
-                   "pressure and high temperature — that is why simulate() uses it.")
+                   "pressure and high temperature. The (1 − σ) term (Spiegler–Kedem, 1966) "
+                   "is the salt carried with the water; it sets the floor that Cp approaches "
+                   "at high flux.")
 
     with st.expander("Step 7 — Cross-flow velocity", expanded=False):
         st.caption("IWA 2021, p. 261 · spacer geometry after Vrouwenvelder (2009). "
@@ -312,10 +319,11 @@ def _assumptions():
             "replaced by a seawater correlation later.\n"
             "- **Concentration polarisation (β)** is reported as a check only; its effect "
             "on the driving pressure is neglected in this first version.\n"
-            "- **Kw and Ks** are the values the book derives from the element standard test "
-            "(catalogue, 99.8 % rejection). The installed element is new, so no ageing is "
-            "applied. Neither is calibrated to the plant yet (the ESS notes ±15 % variation "
-            "between elements).\n"
+            "- **Kw** is the value the book derives from the element standard test; the "
+            "element is new, so no ageing is applied.\n"
+            "- **Salt transport (σ, Ks) is calibrated to the plant** on the 60 Hz runs and "
+            "checked on the 55 Hz runs (experiments page). The plant Ks is ≈ 1.7 × the "
+            "catalogue value (ESS: ±15 % between elements).\n"
             "- **Temperature correction** is ~3 % per °C."
         )
 
@@ -345,7 +353,7 @@ def render(controls: dict, feed: dict) -> None:
     st.subheader("Performance curves — element vs reference")
     measured = _measured_inputs()
     st.markdown(
-        "**Legend** — :blue[━ line] new element (catalogue, ESS / IWA 2021)  ·  "
+        "**Legend** — :blue[━ line] model (ESS / IWA 2021, salt transport calibrated)  ·  "
         ":orange[● point] model operating point  ·  "
         ":violet[◆ purple] your measured reading  ·  shaded = above the element's max "
         "pressure"

@@ -263,6 +263,11 @@ def main() -> None:
                "seawater RO skid · King Abdulaziz University — Water Research "
                "Center, Rabigh.")
 
+    # Plant calibration (pump leakage, membrane salt transport): the one fitted to
+    # the workbook loaded on the experiments page, else the stored default.
+    from core import calibration
+    calibration.use(st.session_state.get("calibration"))
+
     mode, controls, feed = sidebar()
 
     # Architecture overview is its own page (no plant schematic needed).
