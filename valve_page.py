@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 
 import altair as alt
+
+import charts as C
 import pandas as pd
 import streamlit as st
 
@@ -23,13 +25,17 @@ GRID = "#D7D1C4"
 SHADE = "#B4553A"
 RATING = V.ENVELOPE["max_pressure"][0]
 
-# Measured runs (brine flow m³/h, brine-gauge pressure bar) — first campaign, Exp 1–9,
-# all at 60 Hz. Fixed here for the background dots; the experiments page reads any workbook.
+# Measured runs (brine flow m³/h, brine-gauge pressure bar) — experiments_Data_1-13:
+# Exp 1–9 at 60 Hz, Exp 10–13 at 55 Hz. Fixed here for the background dots; the
+# experiments page reads any workbook.
 EXP_POINTS = [
     ("Exp 1", 13.00, 50.33), ("Exp 2", 18.00, 34.47), ("Exp 3", 14.00, 36.54),
     ("Exp 4", 13.75, 41.37), ("Exp 5", 13.25, 47.57), ("Exp 6", 12.50, 55.85),
     ("Exp 7", 13.25, 60.33), ("Exp 8", 14.00, 33.09), ("Exp 9", 13.50, 42.06),
+    ("Exp 10", 12.50, 52.12), ("Exp 11", 11.70, 47.57), ("Exp 12", 11.25, 58.61),
+    ("Exp 13", 12.50, 41.37),
 ]
+EXP_HZ = {n: (55 if int(n.split()[1]) >= 10 else 60) for n, _, _ in EXP_POINTS}
 
 
 def _fmt(x, nd=1):
@@ -79,9 +85,10 @@ def _equations_and_sources(r: V.ValveResult) -> None:
 
 
 def _measured_runs() -> None:
-    with st.expander("Measured resistance of each experiment (Exp 1–9)", expanded=False):
+    with st.expander("Measured resistance of each experiment (Exp 1–13)", expanded=False):
         df = pd.DataFrame([{
-            "Run": n, "Brine flow (m³/h)": f"{q:.2f}", "Brine pressure (bar)": f"{p:.2f}",
+            "Run": n, "VFD (Hz)": EXP_HZ[n], "Brine flow (m³/h)": f"{q:.2f}",
+            "Brine pressure (bar)": f"{p:.2f}",
             "K = P/Q²": f"{V.resistance_from_reading(p, q):.3f}",
         } for n, q, p in EXP_POINTS])
         st.dataframe(df, hide_index=True, width="stretch")
@@ -133,11 +140,8 @@ def _style(layer, title):
 
 
 def _band(ydom):
-    over = alt.Chart(pd.DataFrame({"y": [RATING], "y2": [ydom[1]]})).mark_rect(
-        color=SHADE, opacity=0.07).encode(y=alt.Y("y:Q"), y2="y2:Q")
-    rule = alt.Chart(pd.DataFrame({"y": [RATING]})).mark_rule(
-        color=SHADE, strokeDash=[4, 4], opacity=0.6).encode(y=alt.Y("y:Q"))
-    return [over, rule]
+    """Zone above the Class 600 rating (shared style, charts.py)."""
+    return C.zone_y(RATING, ydom[1] + 1e9, ydom, "above Class 600 rating")
 
 
 def _curve_q(r, measured):
@@ -148,10 +152,11 @@ def _curve_q(r, measured):
         x=alt.X("q:Q", title="Brine flow (m³/h)", scale=_xscale(xdom)),
         y=alt.Y("dp:Q", title="Back-pressure (bar)", scale=_yscale(ydom)))
     exp = pd.DataFrame([{"q": q, "dp": p, "run": n} for n, q, p in EXP_POINTS])
+    tips = [alt.Tooltip("run:N"), alt.Tooltip("q:Q", format=".2f", title="brine flow"),
+            alt.Tooltip("dp:Q", format=".1f", title="brine pressure")]
     layers = _band(ydom) + [line,
-        _dot(exp, "q", "dp", "#8A8578", "circle",
-             [alt.Tooltip("run:N"), alt.Tooltip("q:Q", format=".2f", title="brine flow"),
-              alt.Tooltip("dp:Q", format=".1f", title="brine pressure")], size=70),
+        _dot(exp[exp.run.map(EXP_HZ) == 60], "q", "dp", "#8A8578", "circle", tips, size=70),
+        _dot(exp[exp.run.map(EXP_HZ) == 55], "q", "dp", "#8A8578", "triangle-up", tips, size=80),
         _dot(pd.DataFrame([{"q": r.brine_flow, "dp": r.delta_p}]), "q", "dp", MODEL, "circle",
              [alt.Tooltip("q:Q", format=".2f", title="brine flow"),
               alt.Tooltip("dp:Q", format=".1f", title="back-pressure")])]
@@ -249,8 +254,8 @@ def render(controls: dict, feed: dict) -> None:
     measured = _measured_inputs()
     st.markdown(
         "**Legend** — :blue[━ line] P = K·Q² at the current K  ·  :orange[● amber] current "
-        "point  ·  grey dots = first campaign, Exp 1–9 at 60 Hz (each at its own hand-wheel "
-        "position)  ·  :violet[◆ purple] your reading  ·  shaded = above the Class 600 rating"
+        "point  ·  grey ● Exp 1–9 (60 Hz), grey ▲ Exp 10–13 (55 Hz), each at its own hand-wheel "
+        "position  ·  :violet[◆ purple] your reading  ·  shaded = above the Class 600 rating"
     )
     a1, a2 = st.columns(2)
     a1.altair_chart(_curve_q(r, measured), theme=None, width='stretch')

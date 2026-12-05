@@ -290,9 +290,8 @@ def step5_flows_recovery_beta(feed_pressure: float, feed_tds: float, temperature
         β   = Kp · exp(Qp / Qfc)        (IWA 2021 p. 258)
         Qfc = (Qf + Qc)/2
 
-    Deviation from the report's Table 3.7: the brine is concentrated with
-    Cc = Cf·[1 − R(1−SR)]/(1 − R) (IWA 2021 p. 251, as in Step 1/4), not with
-    Cc1 = Cf1/(1 − Re1). The SR form is what simulate() has always used.
+    The brine is concentrated with Cc = Cf·[1 − R(1−SR)]/(1 − R)
+    (IWA 2021 p. 251, as in Step 1/4), not with Cc1 = Cf1/(1 − Re1).
     """
     Kw = kw_at(temperature)
     A = p("area")
@@ -574,8 +573,8 @@ def interpret(r: MembraneResult, measured: dict | None = None) -> list[tuple[str
             f"value. Enter a measured reading to compare."))
     else:
         msgs.append(("info",
-            "The model is a new element (catalogue Kw and Ks). Enter a measured reading "
-            "to compare the real element against it."))
+            "The model is the installed element: catalogue Kw (new element) and the "
+            "calibrated salt transport (σ, Ks). Enter a measured reading to compare."))
 
     if not measured:
         return msgs
@@ -640,7 +639,7 @@ def rejection_reference(feed_tds, temperature, feed_flow, salt_passage=1.0,
 
 
 def flux_vs_temperature(feed_pressure, feed_tds, feed_flow,
-                        lo=15.0, hi=42.0, points=28):
+                        lo=15.0, hi=45.0, points=31):
     """Flux sensitivity to feed temperature at the current pressure — the main
     confounder when reading field data (about 3 % per °C)."""
     out = []

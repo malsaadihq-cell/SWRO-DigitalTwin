@@ -113,10 +113,10 @@ def simulate(resistance: float, brine_flow: float) -> ValveResult:
         "dp": (rf"P_b = K\,Q_b^2 = {resistance:.3f}\times {brine_flow:.2f}^2"
                rf" = {dp:.2f}\ \mathrm{{bar}}"),
         "k": (r"K = \frac{P_{b,\,measured}}{Q_{b,\,measured}^2}"
-              r"\quad(\text{set from a reading; the hand-wheel position is not measured})"),
+              r"\quad(\text{from a reading})"),
         "cv": (rf"C_{{v,eq}} = \frac{{\sqrt{{SG/K}}}}{{0.865}} = "
                rf"\frac{{\sqrt{{{v('SG'):.2f}/{resistance:.3f}}}}}{{0.865}} = {cv_eq:.2f}"
-               r"\quad(\text{information only})"),
+               r"\quad(\text{info only})"),
     }
     r = ValveResult(resistance=resistance, brine_flow=brine_flow, delta_p=dp,
                     cv_equivalent=cv_eq, worked=worked)

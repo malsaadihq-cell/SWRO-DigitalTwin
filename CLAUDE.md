@@ -50,6 +50,7 @@ single-element solution-diffusion laws apply.
 - `core/` — physics models, each block self-contained
   - `pump.py`, `membrane.py`, `valve.py` — standalone component models
   - `calibration.py` — fits the three plant parameters (c, σ, Ks25) to the workbook runs
+  - `charts.py` — shared chart style and limit-zone shading for every block page
   - `system.py` — couples the three; solves the single operating pressure
   - `modes.py` — operating-mode definitions
   - `experiments.py` — reads the lab workbook (sheet "Readings")

@@ -11,6 +11,8 @@ Answers the examiner's recurring questions on the page itself:
 from __future__ import annotations
 
 import altair as alt
+
+import charts as C
 import pandas as pd
 import streamlit as st
 
@@ -66,7 +68,15 @@ def _equations_and_sources(r: pump.PumpResult) -> None:
             )
         with right:
             st.markdown("**Characteristics — what each value is and where it comes from**")
-            rows = [
+            cal = calibration.current()
+            rows = [{
+                "Parameter": "leakage coeff. c",
+                "What it is": ("Internal leakage per bar of outlet pressure: Q = D·n − c·p. "
+                               f"At 60 bar the pump loses {cal.leak_coeff * 60:.2f} m³/h. Least-squares "
+                               "slope through the origin of (D·n − measured Qf) against pressure"),
+                "Value": f"{cal.leak_coeff:.4f}", "Unit": "m³/h per bar",
+                "Source": "Calibrated — " + cal.source,
+            }] + [
                 {"Parameter": k.replace("_", " "), "What it is": s.what,
                  "Value": f"{s.value:g}", "Unit": s.unit, "Source": s.source}
                 for k, s in pump.CHARACTERISTICS.items()
@@ -115,18 +125,9 @@ def _xscale(dom):
     return alt.Scale(domain=dom, nice=False)
 
 
-def _envelope(field, lo, hi, dom):
-    """Shaded forbidden zones beyond the manufacturer range + boundary rules."""
-    below = alt.Chart(pd.DataFrame({"x": [dom[0]], "x2": [lo]})).mark_rect(
-        color=SHADE, opacity=0.06).encode(
-        x=alt.X("x:Q", scale=_xscale(dom)), x2="x2:Q")
-    above = alt.Chart(pd.DataFrame({"x": [hi], "x2": [dom[1]]})).mark_rect(
-        color=SHADE, opacity=0.06).encode(
-        x=alt.X("x:Q", scale=_xscale(dom)), x2="x2:Q")
-    rules = alt.Chart(pd.DataFrame({"x": [lo, hi]})).mark_rule(
-        color=SHADE, strokeDash=[4, 4], opacity=0.5).encode(
-        x=alt.X("x:Q", scale=_xscale(dom)))
-    return [below, above, rules]
+def _envelope(field, lo, hi, dom, label_hi=""):
+    """Zones outside the manufacturer range (shared style, charts.py)."""
+    return C.zone_x(dom[0] - 1e9, lo, dom) + C.zone_x(hi, dom[1] + 1e9, dom, label_hi)
 
 
 def _dot(df, x, y, color, shape, tips):
@@ -160,7 +161,7 @@ def _curve_flow(r, measured):
         y=alt.Y("flow:Q", title="Flow (m³/h)"))
     maker = alt.Chart(oem).mark_line(color="#8A8A8A", strokeWidth=2, strokeDash=[6, 4],
                                      clip=True).encode(x="rpm:Q", y="flow:Q")
-    layers = _envelope("rpm", pump.v("min_rpm"), rated, dom) + [maker, line]
+    layers = _envelope("rpm", pump.v("min_rpm"), rated, dom, "beyond Danfoss data") + [maker, line]
     layers.append(_dot(pd.DataFrame([{"rpm": r.rpm, "flow": r.flow}]),
                        "rpm", "flow", MODEL, "circle",
                        [alt.Tooltip("rpm:Q", format=".0f", title="model rpm"),
@@ -172,8 +173,7 @@ def _curve_flow(r, measured):
                            [alt.Tooltip("rpm:Q", format=".0f", title="measured rpm"),
                             alt.Tooltip("flow:Q", format=".2f", title="measured flow")]))
     return _style(alt.layer(*layers),
-                  f"Flow vs speed at {r.outlet_pressure:.0f} bar  ·  model (solid), "
-                  "Danfoss pp. 24–25 (dashed)")
+                  f"Flow vs speed at {r.outlet_pressure:.0f} bar")
 
 
 def _curve_power(r, measured):
@@ -261,15 +261,16 @@ def render(controls: dict, feed: dict) -> None:
     st.subheader("Performance curves — pump vs Danfoss reference")
     measured = _measured_inputs()
     st.markdown(
-        "**Legend** — :blue[━ line] Danfoss reference (dashed = extrapolated)  ·  "
-        ":orange[● amber] model point  ·  :violet[◆ purple] your measured reading  ·  "
-        "shaded = outside the Danfoss range"
+        "**Legend** — :blue[━ solid] model, D·n − c·p  ·  ┅ grey dashed: Danfoss flow–speed "
+        "line (pp. 24–25)  ·  :orange[● amber] model point  ·  :violet[◆ purple] your measured "
+        "reading  ·  shaded = outside the Danfoss range (speed 700–1500 rpm, outlet 30–70 bar)"
     )
     left, right = st.columns(2)
     left.altair_chart(_curve_flow(r, measured), theme=None, width='stretch')
     right.altair_chart(_curve_power(r, measured), theme=None, width='stretch')
-    st.caption("The gap between a measured point and the line is the wear / lost-efficiency "
-               "signal. Dashed = beyond the 1500 rpm rated speed (extrapolated).")
+    st.caption("The plant's normal point (60 Hz ≈ 1776 rpm) lies beyond the Danfoss data; "
+               "there the flow rests on the calibrated leakage. A measured point below the "
+               "line means more leakage than at calibration (wear).")
     _chart_limits()
 
     st.divider()

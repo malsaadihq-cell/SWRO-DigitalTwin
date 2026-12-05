@@ -8,6 +8,8 @@ place to drop a real measured reading and read the gap as a diagnosis.
 from __future__ import annotations
 
 import altair as alt
+
+import charts as C
 import pandas as pd
 import streamlit as st
 
@@ -123,14 +125,24 @@ def _steps(r: m.MembraneResult) -> None:
 
     with st.expander("Step 7 — Cross-flow velocity", expanded=False):
         st.caption("IWA 2021, p. 261 · spacer geometry after Vrouwenvelder (2009). "
-                   "Report Table 3.9 gives 0.22 m/s at the design point.")
+                   "The IWA 2021 design example gives 0.22 m/s.")
         _latex(w["step7"], ("w", "aeff", "vfc"))
 
 
 def _parameters() -> None:
     with st.expander("Parameters \u2014 what each value is and where it comes from",
                      expanded=False):
+        cal = calibration.current()
+        src = "Calibrated — " + cal.source
         rows = [
+            {"Parameter": "sigma", "What it is": ("Salt reflection coefficient (Spiegler–Kedem): "
+             "1 − σ is the fraction of salt carried with the water. Intercept of the straight-line "
+             "fit of Cp/Cfc against 1.03^(T−25)/J"), "Value": f"{cal.sigma:.5f}", "Unit": "–",
+             "Source": src},
+            {"Parameter": "Ks25 (plant)", "What it is": ("Salt permeability of the installed element at "
+             f"25 °C, used in Step 6 (catalogue value from Step 3: {m.KS25:.4f}). Slope of the same fit"),
+             "Value": f"{cal.ks25:.4f}", "Unit": "L/m²·h", "Source": src},
+        ] + [
             {"Parameter": k, "What it is": s_.what,
              "Value": f"{s_.value:g}", "Unit": s_.unit, "Source": s_.source}
             for k, s_ in m.PARAMS.items()
@@ -173,14 +185,9 @@ def _xscale(dom):
     return alt.Scale(domain=dom, nice=False)
 
 
-def _envelope(lo_forbidden, dom):
-    band = alt.Chart(pd.DataFrame({"x": [lo_forbidden], "x2": [dom[1]]})).mark_rect(
-        color=SHADE, opacity=0.06).encode(
-        x=alt.X("x:Q", scale=_xscale(dom)), x2="x2:Q")
-    rule = alt.Chart(pd.DataFrame({"x": [lo_forbidden]})).mark_rule(
-        color=SHADE, strokeDash=[4, 4], opacity=0.5).encode(
-        x=alt.X("x:Q", scale=_xscale(dom)))
-    return [band, rule]
+def _envelope(lo_forbidden, dom, label="above element max"):
+    """Zone above the element's maximum pressure (shared style, charts.py)."""
+    return C.zone_x(lo_forbidden, dom[1] + 1e9, dom, label)
 
 
 def _dot(df, x, y, color, shape, tips):
@@ -249,7 +256,7 @@ def _curve_rejection(r, feed, measured):
 
 
 def _curve_flux_vs_temp(r, feed):
-    dom = [15, 42]
+    dom = [15, 48]
     ref = pd.DataFrame(m.flux_vs_temperature(r.feed_pressure, feed["tds"],
                                              feed["feed_flow"]),
                        columns=["temp", "flux"])
@@ -260,7 +267,8 @@ def _curve_flux_vs_temp(r, feed):
                "temp", "flux", MODEL, "circle",
                [alt.Tooltip("temp:Q", format=".1f", title="temp"),
                 alt.Tooltip("flux:Q", format=".1f", title="flux")])
-    return _style(alt.layer(line, dot), "Flux vs feed temperature  (≈3%/°C)")
+    zone = C.zone_x(m.ENVELOPE["max_temp"][0], dom[1] + 1e9, dom, "above ESS max")
+    return _style(alt.layer(*zone, line, dot), "Flux vs feed temperature  (≈3%/°C)")
 
 
 def _curve_flux_vs_salinity(r, feed):
@@ -296,7 +304,7 @@ def _chart_limits():
             "slightly overstate flux and rejection.\n"
             "- **One lumped element**: average feed-concentrate values are used; nothing is "
             "resolved along the element.\n"
-            "- **Sensitivity charts** span 15–42 °C and 30,000–50,000 mg/L; the plant runs "
+            "- **Sensitivity charts** span 15–48 °C and 30,000–50,000 mg/L; the plant runs "
             "near 29 °C and 37,000 mg/L, so their ends are extrapolations."
         )
 
@@ -356,7 +364,7 @@ def render(controls: dict, feed: dict) -> None:
         "**Legend** — :blue[━ line] model (ESS / IWA 2021, salt transport calibrated)  ·  "
         ":orange[● point] model operating point  ·  "
         ":violet[◆ purple] your measured reading  ·  shaded = above the element's max "
-        "pressure"
+        "pressure (82.7 bar) or temperature (45 °C)"
     )
     a1, a2 = st.columns(2)
     a1.altair_chart(_curve_flux(r, feed, measured), theme=None, width='stretch')

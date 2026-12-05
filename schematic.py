@@ -33,10 +33,10 @@ def system_svg(active: str = "all") -> str:
   <g stroke="currentColor" stroke-width="2.5" opacity="0.4" fill="none">
     <line x1="20"  y1="105" x2="104" y2="105"/>
     <line x1="176" y1="105" x2="330" y2="105"/>
-    <line x1="540" y1="105" x2="680" y2="105"/>
-    <line x1="680" y1="105" x2="800" y2="105"/>
-    <line x1="680" y1="105" x2="680" y2="166"/>
-    <line x1="680" y1="190" x2="680" y2="206"/>
+    <line x1="540" y1="105" x2="648" y2="105"/>
+    <line x1="692" y1="105" x2="800" y2="105"/>
+    <line x1="500" y1="135" x2="500" y2="196"/>
+    <line x1="500" y1="196" x2="610" y2="196"/>
   </g>
   <g stroke="{ps}" opacity="{po}" stroke-width="{pw}" fill="none">
     <circle cx="140" cy="105" r="36"/>
@@ -45,19 +45,19 @@ def system_svg(active: str = "all") -> str:
   <text x="140" y="50"  fill="{ps}" opacity="{po}" font-size="15" text-anchor="middle" font-weight="600">VFD</text>
   <text x="140" y="162" fill="{ps}" opacity="{po}" font-size="13" text-anchor="middle">Pump (PD)</text>
   <text x="140" y="178" fill="{ps}" opacity="{po}" font-size="11" text-anchor="middle">APP 11/1500</text>
+  <text x="60"  y="94"  fill="currentColor" opacity="0.7" font-size="13" text-anchor="middle">feed</text>
   <g stroke="{ms}" opacity="{mo}" stroke-width="{mw}" fill="none">
     <rect x="330" y="75" width="210" height="60" rx="3"/>
   </g>
-  <text x="435" y="58"  fill="{ms}" opacity="{mo}" font-size="15" text-anchor="middle" font-weight="600">&#916;P</text>
-  <text x="435" y="158" fill="{ms}" opacity="{mo}" font-size="13" text-anchor="middle">Membrane</text>
-  <text x="435" y="174" fill="{ms}" opacity="{mo}" font-size="11" text-anchor="middle">SWC4 MAX</text>
+  <text x="435" y="50"  fill="{ms}" opacity="{mo}" font-size="13" text-anchor="middle">Membrane</text>
+  <text x="435" y="66"  fill="{ms}" opacity="{mo}" font-size="11" text-anchor="middle">SWC4 MAX</text>
+  <text x="620" y="200" fill="currentColor" opacity="0.7" font-size="13" text-anchor="start">permeate (product)</text>
   <g stroke="{vs}" opacity="{vo}" stroke-width="{vw}" fill="none">
-    <polygon points="665,166 695,166 680,178"/>
-    <polygon points="665,190 695,190 680,178"/>
+    <polygon points="648,92 648,118 670,105"/>
+    <polygon points="692,92 692,118 670,105"/>
   </g>
-  <text x="704" y="182" fill="{vs}" opacity="{vo}" font-size="12" text-anchor="start">Globe valve</text>
-  <text x="680" y="224" fill="{vs}" opacity="{vo}" font-size="12" text-anchor="middle">brine</text>
-  <text x="748" y="94"  fill="currentColor" opacity="0.7" font-size="13" text-anchor="middle">product</text>
+  <text x="670" y="80"  fill="{vs}" opacity="{vo}" font-size="12" text-anchor="middle">Globe valve</text>
+  <text x="760" y="94"  fill="currentColor" opacity="0.7" font-size="13" text-anchor="middle">brine</text>
 </svg>'''
 
 

@@ -57,7 +57,7 @@ CHARACTERISTICS: dict[str, Spec] = {
     "rated_flow": Spec(
         11.1, "m³/h",
         "Delivered flow at the maximum continuous speed — end point of the "
-        "manufacturer flow–speed line", P24 + "; " + P25),
+        "manufacturer flow–speed line (reference line on the chart only)", P24 + "; " + P25),
     "rated_rpm": Spec(
         1500.0, "rpm",
         "Maximum continuous shaft speed — the speed of the rated flow", P24),

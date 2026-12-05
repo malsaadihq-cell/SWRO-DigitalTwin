@@ -63,7 +63,8 @@ MODES = {
         controls=[], kpis=[], charts=[],
         note="Load the lab workbook, pick an experiment: its frequency, valve resistance "
              "and feed conditions drive the full plant, and the simulated results are "
-             "set beside the measured ones. No parameter is adjusted.",
+             "set beside the measured ones. Three plant parameters are fitted on the "
+             "60 Hz runs and checked on the others.",
     ),
     "Pump only": dict(
         controls=["frequency", "outlet_pressure"],
@@ -78,7 +79,7 @@ MODES = {
         charts=["flux_vs_p", "rej_vs_p"],
         note="Drive the element with a feed pressure directly; the pump is out of the "
              "loop here. Feed TDS, temperature and flow come from the feed conditions "
-             "below. The installed element is new (catalogue permeabilities).",
+             "below. Kw is the catalogue value (new element); salt transport is calibrated.",
     ),
     "Valve only": dict(
         controls=["valve_resistance", "brine_flow"],
@@ -94,7 +95,7 @@ MODES = {
     ),
     "Flowcharts": dict(
         controls=[], kpis=[], charts=[],
-        note="Logic flowcharts of the pump, membrane, valve and comparison blocks.",
+        note="Logic flowcharts of every block: overview, pump, membrane, valve, calibration, full system and comparison.",
     ),
 }
 
