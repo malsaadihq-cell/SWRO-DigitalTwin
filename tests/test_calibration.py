@@ -35,7 +35,7 @@ def test_fit_recovers_known_parameters():
     runs = [_run(i + 1, 60.0, p, truth["c"], truth["sigma"], truth["ks25"], qp=q)
             for i, (p, q) in enumerate([(48, 0.5), (52, 0.7), (58, 0.9), (62, 1.1)])]
     runs.append(_run(5, 55.0, 55, truth["c"], truth["sigma"], truth["ks25"], qp=0.8))
-    cal = C.fit(X.Workbook("Readings", runs, {}))
+    cal = C.fit(X.Workbook("Readings", runs, {}), share=0.8)
     assert cal.leak_coeff == pytest.approx(truth["c"], rel=1e-6)
     assert cal.sigma == pytest.approx(truth["sigma"], abs=1e-6)
     assert cal.ks25 == pytest.approx(truth["ks25"], rel=1e-6)
@@ -49,6 +49,16 @@ def test_screen_excludes_by_measurement():
     low = _run(2, 60.0, 34, 0.01, 0.997, 0.08)           # NDP below 10 bar
     assert "net driving pressure" in C.screen(low)
     assert C.screen(_run(3, 60.0, 55, 0.01, 0.997, 0.08)) == ""
+
+
+def test_split_takes_60hz_first_spread_over_pressure():
+    acc = [(1, 60, 40), (2, 60, 45), (3, 60, 50), (4, 60, 55), (5, 60, 60),
+           (6, 55, 42), (7, 55, 52), (8, 55, 62)]
+    assert C.split(acc, 0.60) == ([1, 2, 3, 4, 5], [6, 7, 8])
+    assert C.split(acc, 0.40) == ([1, 3, 5], [2, 4, 6, 7, 8])      # ends kept
+    assert C.split(acc, 0.75) == ([1, 2, 3, 4, 5, 7], [6, 8])     # one 55 Hz run: the middle one
+    assert C.split(acc, 0.10) == ([1, 5], [2, 3, 4, 6, 7, 8])      # at least 2
+    assert len(C.split(acc, 1.00)[1]) == 1                          # at least 1 test
 
 
 def test_too_few_runs_raises():

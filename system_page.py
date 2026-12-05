@@ -3,7 +3,8 @@
 Two knobs (VFD frequency, brine-valve resistance K) + the measured feed
 conditions drive the whole plant. The page reports the four project KPIs
 (recovery, flux, rejection, SEC), the stream states, the coupling, and
-performance maps across the knobs.
+performance maps across the knobs, and the calibration and validation
+of the model against the plant runs (calib_ui).
 """
 from __future__ import annotations
 
@@ -196,6 +197,25 @@ def _maps(r, sweep_v, sweep_f) -> None:
                "pressure the predictions lose accuracy.")
 
 
+def _validation() -> None:
+    import calib_ui as U
+    from core import calibration as CAL
+    st.subheader("Calibration & validation")
+    st.caption("The KPIs above use the plant calibration below. Load the workbook to "
+               "recalibrate; the slider sets the share of accepted runs used for "
+               "calibration, the rest test the model.")
+    loaded = U.workbook_input("wb_system")
+    U.share_slider("share_system")
+    U.status()
+    U.cards(CAL.current())
+    res = U.results() if loaded else None
+    if res is None:
+        return
+    U.parity_grid(res, keys=["operating_pressure", "permeate_flow", "permeate_tds"])
+    U.accuracy_table(res)
+    st.caption("All outputs, every run and the rejected runs: Validation page.")
+
+
 def _assumptions():
     with st.expander("Assumptions & limits", expanded=False):
         st.markdown(
@@ -209,8 +229,8 @@ def _assumptions():
             "of Exp 1–9, between the pump-discharge gauge and the brine-strainer gauge.\n"
             "- **Pump, membrane and valve** use the Danfoss / ESS / IWA 2021 laws and the "
             "measured valve resistance. Three plant parameters — pump leakage c, salt "
-            "reflection σ and plant Ks — are calibrated on the 60 Hz runs and checked on "
-            "the 55 Hz runs (experiments page).\n"
+            "reflection σ and plant Ks — are calibrated on a share of the accepted plant runs "
+            "and checked on the rest (section above and the Validation page).\n"
             "- Feed salinity and temperature come from your readings; feed salinity is a grab "
             "sample.\n"
             "- At seawater salinity the valve throttles 30–60 bar across one seat, so "
@@ -272,6 +292,9 @@ def render(controls: dict, feed: dict) -> None:
     sweep_v = S.sweep_valve(freq, tds, temp, points=60)
     sweep_f = S.sweep_frequency(k, tds, temp, points=49)
     _maps(r, sweep_v, sweep_f)
+
+    st.divider()
+    _validation()
 
     st.divider()
     _assumptions()

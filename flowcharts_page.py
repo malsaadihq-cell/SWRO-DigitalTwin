@@ -27,7 +27,7 @@ PUMP = r"""flowchart TD
     a["n = 30·f × 1480/1500 = 29.6·f<br/>(4-pole motor; slip of the Danfoss p. 26 point)"]
   end
   subgraph B["2 · Delivered flow"]
-    b["geometric flow D·n = 137 cm³/rev × n (Danfoss p. 24)<br/>leakage = c · p (c calibrated on the 60 Hz runs)<br/>Q = D·n − c·p"]
+    b["geometric flow D·n = 137 cm³/rev × n (Danfoss p. 24)<br/>leakage = c · p (c from the calibration)<br/>Q = D·n − c·p"]
   end
   subgraph E["3 · Power and energy"]
     e["shaft power = 16.7 × Q × p / 475<br/>specific energy = power / Q"]
@@ -140,7 +140,7 @@ COMPARISON = r"""flowchart TD
   end
   subgraph K["3 · Plant calibration"]
     k1["run checks (measurements only):<br/>Qf ≤ D·n and (Pf + Pb)/2 − Δπ ≥ 10 bar"]
-    k2["60 Hz runs that pass → calibration<br/>other runs that pass → test"]
+    k2["share slider: k = round(s · N) accepted runs → calibration<br/>(60 Hz first, spread over pressure); the rest → test"]
     k3["fit on calibration runs:<br/>c — pump leakage<br/>σ, Ks25 — salt transport"]
     k1 --> k2
     k2 --> k3
@@ -215,6 +215,8 @@ OVERVIEW = r"""flowchart LR
   V --> S
   S --> C
   CAL --> C
+  S --> VA["Block 7<br/>Validation"]
+  CAL --> VA
 """
 
 CALIBRATION = r"""flowchart TD
@@ -225,36 +227,71 @@ CALIBRATION = r"""flowchart TD
   subgraph B["2 · Run checks"]
     b1{"Qf ≤ D·n ?"}
     b2{"NDP_meas = (Pf + Pb)/2 − Δπ<br/>≥ 10 bar ?"}
-    b3{"f = 60 Hz ?<br/>(normal operation)"}
   end
-  X["Excluded<br/>reason shown on the page"]
-  T["Test run<br/>used for validation only"]
-  Cn["Calibration run"]
-  Q{"at least 2<br/>calibration runs?"}
-  subgraph F1["3 · Pump leakage"]
+  X["Rejected automatically<br/>reason shown on the page"]
+  AC["Accepted run"]
+  Q{"at least 3<br/>accepted runs?"}
+  subgraph SP["3 · Split by the share slider s (default 60 %)"]
+    sp1["k = round(s · N),  2 ≤ k ≤ N − 1"]
+    sp2["60 Hz runs first (normal operation), then other frequencies;<br/>inside each group k runs spread evenly over feed pressure,<br/>lowest and highest included — no random choice"]
+    sp1 --> sp2
+  end
+  Cn["Calibration runs"]
+  T["Test runs<br/>used for validation only"]
+  subgraph F1["4 · Pump leakage"]
     f1["leak_i = D·n_i − Qf_i<br/>c = Σ p_i · leak_i / Σ p_i²<br/>(least squares through the origin)"]
   end
-  subgraph F2["4 · Salt transport"]
+  subgraph F2["5 · Salt transport"]
     f2["y_i = Cp_i / Cfc_i,   x_i = 1.03^(T_i − 25) / J_i<br/>straight-line fit  y = a + b·x<br/>σ = 1 − a,   Ks25 = b"]
   end
   D["Keep the stored calibration<br/>(fit of the Exp 1–13 workbook)"]
-  OUT["Calibration<br/>• c (m³/h per bar) → pump<br/>• σ, Ks25 (L/m²·h) → membrane Step 6<br/>• role of every run → comparison table"]
+  OUT["Calibration<br/>• c (m³/h per bar) → pump<br/>• σ, Ks25 (L/m²·h) → membrane Step 6<br/>• role of every run → full system, comparison, validation"]
 
   IN --> a
   a --> b1
   b1 -->|no| X
   b1 -->|yes| b2
   b2 -->|no| X
-  b2 -->|yes| b3
-  b3 -->|yes| Cn
-  b3 -->|no| T
-  Cn --> Q
-  Q -->|yes| f1
-  Q -->|yes| f2
+  b2 -->|yes| AC
+  AC --> Q
+  Q -->|yes| sp1
   Q -->|no| D
+  sp2 --> Cn
+  sp2 --> T
+  Cn --> f1
+  Cn --> f2
   f1 --> OUT
   f2 --> OUT
   D --> OUT
+  class OUT out
+  classDef out stroke-width:3px;
+"""
+
+VALIDATION = r"""flowchart TD
+  IN["Lab workbook + calibration<br/>(same workbook and share slider on Full system,<br/>Comparison and Validation pages)"]
+  subgraph A["1 · Every run with the four inputs"]
+    a["f, K = P_brine / Q_brine², feed TDS, feed T"]
+  end
+  subgraph B["2 · Solve the coupled plant per run"]
+    b["same solve as the Full system block<br/>with the current c, σ, Ks25"]
+  end
+  subgraph C["3 · Compare with the lab"]
+    c["error = 100 · (model − lab) / |lab|<br/>feed pressure · feed flow · permeate flow<br/>recovery · permeate TDS · power · SEC"]
+  end
+  R{"run role?"}
+  CR["Calibration run — circle"]
+  TR["Test run — triangle<br/>(not used in the fit)"]
+  XR["Rejected run — hidden<br/>(shown on request)"]
+  OUT["Page output<br/>• model vs lab chart per output, ±10 % band<br/>• mean and max |error|: calibration vs test runs<br/>• every run with its role and reason"]
+  IN --> a
+  a --> b
+  b --> c
+  c --> R
+  R --> CR
+  R --> TR
+  R --> XR
+  CR --> OUT
+  TR --> OUT
   class OUT out
   classDef out stroke-width:3px;
 """
@@ -307,7 +344,8 @@ SYSTEM = r"""flowchart TD
   KPI --> LIM
   LIM -->|no| WN
   KPI --> MAP
-  class KPI,MAP out
+  CAL --> VS["Calibration & validation section<br/>share slider · c, σ, Ks25<br/>model vs lab: pressure, permeate flow, TDS"]
+  class KPI,MAP,VS out
   classDef out stroke-width:3px;
 """
 
@@ -315,7 +353,7 @@ CHARTS = [
     ("Overview", "How the blocks connect",
      "Each block is a separate model file. Calibration fits three plant parameters from the "
      "workbook; the pump and membrane use them; the full system couples pump, membrane and "
-     "valve; the comparison sets the result beside the lab readings.", OVERVIEW, 400),
+     "valve; the comparison sets the result beside the lab readings.", OVERVIEW, 490),
     ("Block 1 · core/pump.py", "Pump — speed → flow → power",
      "Positive-displacement pump: geometric flow at the motor speed less a leakage "
      "proportional to the outlet pressure (coefficient c from the calibration); power from the "
@@ -333,19 +371,24 @@ CHARTS = [
      "brine flow at the current K (grey points = Exp 1–13) and back-pressure vs K at the "
      "current brine flow.", VALVE, 1306),
     ("Block 4 · core/calibration.py", "Calibration — three plant parameters",
-     "Runs are sorted by measurements only. 60 Hz runs that pass both checks fit the pump "
-     "leakage c and the salt transport σ, Ks25; runs at other frequencies that pass are kept "
-     "for validation. Re-runs automatically when a workbook is loaded.", CALIBRATION, 2140),
+     "Runs whose measurements fail a physical check are rejected automatically. A share of "
+     "the accepted runs (slider, default 60 %) fits the pump leakage c and the salt "
+     "transport σ, Ks25; the rest are kept for testing. Re-runs when a workbook is loaded or "
+     "the share changes.", CALIBRATION, 2400),
     ("Block 5 · system_page.py + core/system.py + core/modes.py", "Full system — modes, solve, KPIs",
      "The digital twin proper. A mode either takes the operator's frequency and valve "
      "resistance or recommends them; pump, membrane and valve are then solved together for "
-     "the one operating pressure that balances them; the page reports the KPIs and the "
-     "performance maps.", SYSTEM, 3212),
+     "the one operating pressure that balances them; the page reports the KPIs, the "
+     "performance maps and the calibration and validation of the model.", SYSTEM, 3200),
     ("Block 6 · experiments_page.py + core/experiments.py", "Comparison and validation",
-     "Reads the lab workbook as it is, fits the three plant parameters on the 60 Hz runs, "
+     "Reads the lab workbook as it is, fits the three plant parameters on a share of the accepted runs, "
      "drives the coupled plant with one experiment's frequency, valve resistance and feed "
      "conditions, and sets the simulated results beside the lab values. The accuracy table "
      "separates calibration runs from test runs.", COMPARISON, 4294),
+    ("Block 7 · validation_page.py + core/validation.py", "Validation — model against every run",
+     "Solves the coupled plant for every run and draws model against lab for each output, "
+     "calibration runs and test runs marked apart, with a ±10 % band and the mean and maximum "
+     "error of each group.", VALIDATION, 1370),
 ]
 
 _FRAME = """<!doctype html><html><head><meta charset="utf-8">

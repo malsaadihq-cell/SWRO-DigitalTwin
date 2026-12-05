@@ -19,7 +19,7 @@ single-element solution-diffusion laws apply.
 ## Hardware
 - Pump: Danfoss APP 11 / 1500 (axial-piston positive-displacement, code 180B3211)
   - Delivered flow Q = D·n − c·p, D = 137 cm³/rev (p. 24); leakage coefficient
-    c CALIBRATED on the 60 Hz runs (core/calibration.py); calc factor k = 475 (p. 26)
+    c CALIBRATED on the plant runs (core/calibration.py); calc factor k = 475 (p. 26)
   - Manufacturer line Q = 11.1·n/1500 (pp. 24–25) shown only as a reference
   - 4-pole motor, 30·f synchronous, slip 1480/1500 (p. 26) → 29.6·f;
     normal operation 60 Hz ≈ 1776 rpm (above the 1500 rpm max — flagged);
@@ -40,7 +40,12 @@ single-element solution-diffusion laws apply.
 ## Calibration (core/calibration.py) — part of the modelling
 - Three plant parameters: pump leakage c, salt reflection σ, plant Ks25
 - Run checks from measurements only: Qf ≤ D·n, (Pf+Pb)/2 − Δπ ≥ 10 bar
-- 60 Hz runs that pass → calibration; other passing runs → test (validation)
+- runs that fail a check are REJECTED automatically
+- share slider s (default 60 %): k = round(s·N) accepted runs calibrate (2 ≤ k ≤ N−1),
+  60 Hz first, spread evenly over feed pressure; the rest → test. Deterministic.
+- one workbook + one share for the whole app: calib_ui.py (session state);
+  app.py calls calib_ui.refresh() every rerun
+- core/validation.py + validation_page.py: model vs lab for every run (parity charts)
 - Fitted when a workbook is loaded on the experiments page; DEFAULT = fit of
   experiments_Data_1-13.xlsx (cal Exp 1,4,5,6,9; test Exp 11,12,13)
 - Report the TEST-run accuracy, never the calibration-run accuracy, as the result

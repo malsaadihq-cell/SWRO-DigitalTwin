@@ -18,13 +18,21 @@ that were not used in the fit:
 
 Which runs are used
 -------------------
-Calibration runs: the plant's normal operating frequency (60 Hz) AND both
-checks below pass. Test runs: every other frequency with both checks passed.
-Both checks use measurements only, never the model, so the split does not
-depend on the calibration it feeds:
+1. Automatic rejection. A run is rejected if its measurements fail either
+   check below. Both checks use measurements only, never the model, so the
+   rejection does not depend on the calibration it feeds:
 
     a. Qf ≤ D·n           a PD pump cannot deliver more than its geometric flow
     b. NDP_meas ≥ 10 bar  NDP_meas = (Pf + Pb)/2 − Δπ(Cf, Cc)  (well above osmotic)
+
+2. Split of the accepted runs. A share s of the accepted runs (user slider,
+   default 60 %) is used for calibration, the rest for testing:
+       k = round(s · N), at least 2 and at most N − 1
+   Runs at the plant's normal frequency (60 Hz) are taken first, so the test
+   runs are at a different frequency whenever possible. Inside each group the
+   k runs are picked evenly across the feed-pressure range (lowest and highest
+   included), so the fit covers the whole range. No random choice: the same
+   share always gives the same split.
 
 Pure Python: no Streamlit. Pages call `use()` with the calibration of the
 loaded workbook; everything else reads `current()`.
@@ -35,6 +43,7 @@ from dataclasses import dataclass, field
 
 NORMAL_HZ = 60.0          # plant's normal VFD frequency; other frequencies are tests
 MIN_NDP = 10.0            # bar, check b
+DEFAULT_SHARE = 0.60      # share of accepted runs used for calibration
 AREA = 40.9               # m², SWC4 MAX active area (spec sheet) — same as core.membrane
 
 
@@ -61,6 +70,7 @@ class Calibration:
     sigma: float              # σ, —
     ks25: float               # Ks at 25 °C, L/m²·h
     source: str
+    share: float = DEFAULT_SHARE
     calibration_runs: list[int] = field(default_factory=list)
     test_runs: list[int] = field(default_factory=list)
     excluded: dict = field(default_factory=dict)      # run → reason
@@ -74,12 +84,13 @@ class Calibration:
         return "excluded"
 
 
-# Fitted with fit() to experiments_Data_1-13.xlsx (calibration runs 1, 4, 5, 6, 9).
+# Fitted with fit() to experiments_Data_1-13.xlsx at the default share: 8 runs
+# accepted, 5 used for calibration (1, 4, 5, 6, 9 — all at 60 Hz), 3 for testing.
 # Used until a workbook is loaded on the experiments page; tests/test_calibration.py
 # checks that these numbers are what fit() returns for that workbook.
 DEFAULT = Calibration(
     leak_coeff=0.010098, sigma=0.99646, ks25=0.09618,
-    source="experiments_Data_1-13.xlsx — calibration runs Exp 1, 4, 5, 6, 9 (60 Hz)",
+    source="experiments_Data_1-13.xlsx — 5 of 8 accepted runs (Exp 1, 4, 5, 6, 9; 60 Hz)",
     calibration_runs=[1, 4, 5, 6, 9], test_runs=[11, 12, 13],
 )
 
@@ -142,34 +153,57 @@ class CalibrationError(ValueError):
     pass
 
 
-def fit(workbook) -> Calibration:
-    """Fit c, σ and Ks,25 to the calibration runs of a loaded workbook."""
-    runs: list[RunFit] = []
-    cal, test, excl = [], [], {}
-    rows = {}
+def _spread(items: list, k: int) -> list:
+    """k items picked evenly along a sorted list, both ends included."""
+    m = len(items)
+    if k <= 0:
+        return []
+    if k >= m:
+        return list(items)
+    if k == 1:
+        return [items[m // 2]]
+    return [items[round(i * (m - 1) / (k - 1))] for i in range(k)]
+
+
+def split(accepted: list[tuple[int, float, float]], share: float) -> tuple[list[int], list[int]]:
+    """(calibration, test) run numbers from accepted (number, Hz, feed bar) runs."""
+    n = len(accepted)
+    k = min(max(round(share * n), 2), n - 1)
+    normal = sorted((a for a in accepted if abs(a[1] - NORMAL_HZ) < 0.5), key=lambda a: a[2])
+    other = sorted((a for a in accepted if abs(a[1] - NORMAL_HZ) >= 0.5), key=lambda a: a[2])
+    pick = _spread(normal, k) if k <= len(normal) else normal + _spread(other, k - len(normal))
+    cal = sorted(a[0] for a in pick)
+    test = sorted(a[0] for a in accepted if a[0] not in cal)
+    return cal, test
+
+
+def fit(workbook, share: float = DEFAULT_SHARE) -> Calibration:
+    """Reject bad runs, split the rest by `share`, fit c, σ and Ks,25 on the calibration runs."""
+    excl, rows, accepted, freq = {}, {}, [], {}
     for e in workbook.experiments:
         m = _measured(e)
-        reason = screen(e)
-        f = e.frequency or 0.0
-        if reason:
-            role = "excluded"
-            excl[e.number] = reason
-        elif abs(f - NORMAL_HZ) < 0.5:
-            role = "calibration"
-            cal.append(e.number)
-        else:
-            role = "test"
-            test.append(e.number)
+        freq[e.number] = e.frequency or 0.0
         if m:
             rows[e.number] = m
-        runs.append(RunFit(e.number, f, role, reason,
-                           **{k: m[k] for k in RunFit.__dataclass_fields__
-                              if m and k in m}))
+        reason = screen(e)
+        if reason:
+            excl[e.number] = reason
+        else:
+            accepted.append((e.number, freq[e.number], m["pressure"]))
 
-    if len(cal) < 2:
+    if len(accepted) < 3:
         raise CalibrationError(
-            f"Only {len(cal)} run(s) at {NORMAL_HZ:.0f} Hz pass the checks; at least "
-            f"2 are needed to fit the three plant parameters.")
+            f"Only {len(accepted)} run(s) pass the checks; at least 3 are needed "
+            f"(2 to fit the plant parameters, 1 to test them).")
+    cal, test = split(accepted, share)
+
+    runs = []
+    for e in workbook.experiments:
+        n = e.number
+        role = "calibration" if n in cal else "test" if n in test else "excluded"
+        m = rows.get(n)
+        runs.append(RunFit(n, freq[n], role, excl.get(n, ""),
+                           **{k: m[k] for k in RunFit.__dataclass_fields__ if m and k in m}))
 
     # 1. leakage, least squares through the origin
     sp2 = sum(rows[n]["pressure"] ** 2 for n in cal)
@@ -189,8 +223,8 @@ def fit(workbook) -> Calibration:
 
     nums = ", ".join(str(n) for n in cal)
     return Calibration(
-        leak_coeff=c, sigma=1.0 - a, ks25=b,
-        source=f"loaded workbook — calibration runs Exp {nums} ({NORMAL_HZ:.0f} Hz)",
+        leak_coeff=c, sigma=1.0 - a, ks25=b, share=share,
+        source=f"loaded workbook — {len(cal)} of {len(accepted)} accepted runs (Exp {nums})",
         calibration_runs=cal, test_runs=test, excluded=excl, runs=runs,
     )
 
