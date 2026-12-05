@@ -1,10 +1,9 @@
-"""Stored validation results — the model against the Exp 1–13 workbook at the
-default calibration share. Lets the Validation charts show before a workbook
-is loaded (the workbook itself belongs to the WRC and is not in the repo)."""
+"""Stored validation results — the model against the Exp 1–13 workbook, with
+the default calibration (STORED) and with the calibration off (STORED_OFF).
+Lets the charts show before a workbook is loaded (the workbook belongs to the
+WRC and is not in the repo). Regenerate: python -m tests.make_stored
+"""
 
-# Snapshot of compare() for experiments_Data_1-13.xlsx at the default share
-# (calibration = DEFAULT). Shown while no workbook is loaded; regenerate with
-# tests/test_validation.py::test_stored_matches_workbook if the model changes.
 STORED = [
     (1, 60.0, 'calibration', '',
      {'operating_pressure': 58.9502, 'feed_flow': 13.95, 'permeate_flow': 0.95, 'recovery': 6.81, 'permeate_tds': 338.0, 'power': 26.87, 'sec': 28.2842},
@@ -45,4 +44,46 @@ STORED = [
     (13, 55.0, 'test', '',
      {'operating_pressure': 44.8159, 'feed_flow': 13.04, 'permeate_flow': 0.54, 'recovery': 4.1411, 'permeate_tds': 459.25, 'power': 18.5, 'sec': 34.2593},
      {'operating_pressure': 44.8259, 'feed_flow': 12.9295, 'permeate_flow': 0.585, 'recovery': 4.5244, 'permeate_tds': 431.2578, 'power': 20.3767, 'sec': 34.8327}),
+]
+
+STORED_OFF = [
+    (1, 60.0, 'test', '',
+     {'operating_pressure': 58.9502, 'feed_flow': 13.95, 'permeate_flow': 0.95, 'recovery': 6.81, 'permeate_tds': 338.0, 'power': 26.87, 'sec': 28.2842},
+     {'operating_pressure': 58.3202, 'feed_flow': 14.5987, 'permeate_flow': 1.1533, 'recovery': 7.8998, 'permeate_tds': 86.9362, 'power': 29.9335, 'sec': 25.9554}),
+    (2, 60.0, 'excluded', 'measured feed flow 18.17 m³/h is above the geometric flow D·n = 14.60 m³/h',
+     {'operating_pressure': 39.9896, 'feed_flow': 18.17, 'permeate_flow': 0.17, 'recovery': 0.9356, 'permeate_tds': 859.5, 'power': 23.75, 'sec': 139.7059},
+     {'operating_pressure': 27.1563, 'feed_flow': 14.5987, 'permeate_flow': 0.0, 'recovery': 0.0, 'permeate_tds': 0.0, 'power': 13.9383, 'sec': None}),
+    (3, 60.0, 'excluded', 'measured net driving pressure 8.9 bar is below 10 bar',
+     {'operating_pressure': 40.6791, 'feed_flow': 14.2, 'permeate_flow': 0.2, 'recovery': 1.4085, 'permeate_tds': 680.5, 'power': 18.88, 'sec': 94.4},
+     {'operating_pressure': 41.8498, 'feed_flow': 14.5987, 'permeate_flow': 0.4411, 'recovery': 3.0214, 'permeate_tds': 220.7381, 'power': 21.4798, 'sec': 48.6979}),
+    (4, 60.0, 'test', '',
+     {'operating_pressure': 45.0228, 'feed_flow': 14.28, 'permeate_flow': 0.53, 'recovery': 3.7115, 'permeate_tds': 448.0, 'power': 21.01, 'sec': 39.6415},
+     {'operating_pressure': 46.9802, 'feed_flow': 14.5987, 'permeate_flow': 0.6619, 'recovery': 4.5341, 'permeate_tds': 148.5622, 'power': 24.113, 'sec': 36.4287}),
+    (5, 60.0, 'test', '',
+     {'operating_pressure': 51.7107, 'feed_flow': 14.1, 'permeate_flow': 0.85, 'recovery': 6.0284, 'permeate_tds': 334.0, 'power': 23.83, 'sec': 28.0353},
+     {'operating_pressure': 54.5925, 'feed_flow': 14.5987, 'permeate_flow': 0.9998, 'recovery': 6.8485, 'permeate_tds': 99.0763, 'power': 28.0202, 'sec': 28.0259}),
+    (6, 60.0, 'test', '',
+     {'operating_pressure': 60.3291, 'feed_flow': 13.9, 'permeate_flow': 1.4, 'recovery': 10.0719, 'permeate_tds': 257.05, 'power': 27.0, 'sec': 19.2857},
+     {'operating_pressure': 65.3572, 'feed_flow': 14.5987, 'permeate_flow': 1.548, 'recovery': 10.6035, 'permeate_tds': 69.4845, 'power': 33.5453, 'sec': 21.6704}),
+    (7, 60.0, 'excluded', 'measured feed flow 14.70 m³/h is above the geometric flow D·n = 14.60 m³/h',
+     {'operating_pressure': 64.8107, 'feed_flow': 14.7, 'permeate_flow': 1.45, 'recovery': 9.8639, 'permeate_tds': 238.75, 'power': 29.0, 'sec': 20.0},
+     {'operating_pressure': 63.9908, 'feed_flow': 14.5987, 'permeate_flow': 1.4389, 'recovery': 9.8563, 'permeate_tds': 72.1342, 'power': 32.8439, 'sec': 22.8258}),
+    (8, 60.0, 'excluded', 'measured net driving pressure 5.5 bar is below 10 bar',
+     {'operating_pressure': 37.2317, 'feed_flow': 14.15, 'permeate_flow': 0.15, 'recovery': 1.0601, 'permeate_tds': 1015.0, 'power': 17.5, 'sec': 116.6667},
+     {'operating_pressure': 38.941, 'feed_flow': 14.5987, 'permeate_flow': 0.3127, 'recovery': 2.142, 'permeate_tds': 309.199, 'power': 19.9869, 'sec': 63.9175}),
+    (9, 60.0, 'test', '',
+     {'operating_pressure': 46.5396, 'feed_flow': 14.155, 'permeate_flow': 0.655, 'recovery': 4.6273, 'permeate_tds': 392.35, 'power': 21.4, 'sec': 32.6718},
+     {'operating_pressure': 48.7793, 'feed_flow': 14.5987, 'permeate_flow': 0.7437, 'recovery': 5.0942, 'permeate_tds': 131.0756, 'power': 25.0365, 'sec': 33.6652}),
+    (10, 55.0, 'excluded', 'measured feed flow 13.65 m³/h is above the geometric flow D·n = 13.38 m³/h',
+     {'operating_pressure': 59.2949, 'feed_flow': 13.65, 'permeate_flow': 1.15, 'recovery': 8.4249, 'permeate_tds': 323.0, 'power': 23.1, 'sec': 20.087},
+     {'operating_pressure': 55.3698, 'feed_flow': 13.3822, 'permeate_flow': 1.0229, 'recovery': 7.6438, 'permeate_tds': 97.7011, 'power': 26.0508, 'sec': 25.4675}),
+    (11, 55.0, 'test', '',
+     {'operating_pressure': 51.7107, 'feed_flow': 12.55, 'permeate_flow': 0.85, 'recovery': 6.7729, 'permeate_tds': 366.0, 'power': 21.0, 'sec': 24.7059},
+     {'operating_pressure': 56.8691, 'feed_flow': 13.3822, 'permeate_flow': 1.1043, 'recovery': 8.2521, 'permeate_tds': 92.0649, 'power': 26.7562, 'sec': 24.229}),
+    (12, 55.0, 'test', '',
+     {'operating_pressure': 64.8107, 'feed_flow': 12.675, 'permeate_flow': 1.425, 'recovery': 11.2426, 'permeate_tds': 278.25, 'power': 25.8, 'sec': 18.1053},
+     {'operating_pressure': 68.6443, 'feed_flow': 13.3822, 'permeate_flow': 1.6107, 'recovery': 12.0362, 'permeate_tds': 64.4797, 'power': 32.2964, 'sec': 20.051}),
+    (13, 55.0, 'test', '',
+     {'operating_pressure': 44.8159, 'feed_flow': 13.04, 'permeate_flow': 0.54, 'recovery': 4.1411, 'permeate_tds': 459.25, 'power': 18.5, 'sec': 34.2593},
+     {'operating_pressure': 47.1383, 'feed_flow': 13.3822, 'permeate_flow': 0.6888, 'recovery': 5.1472, 'permeate_tds': 146.4463, 'power': 22.178, 'sec': 32.1977}),
 ]

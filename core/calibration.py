@@ -25,6 +25,11 @@ Which runs are used
     a. Qf ≤ D·n           a PD pump cannot deliver more than its geometric flow
     b. NDP_meas ≥ 10 bar  NDP_meas = (Pf + Pb)/2 − Δπ(Cf, Cc)  (well above osmotic)
 
+   Share 0 = calibration OFF: the data-sheet values are used (c = 0, i.e. the
+   pump delivers its geometric flow D·n; σ = 1 and the catalogue Ks25, i.e.
+   pure IWA 2021 Step 6), and every accepted run is a test run. This shows
+   what the calibration adds.
+
 2. Split of the accepted runs. A share s of the accepted runs (user slider,
    default 60 %) is used for calibration, the rest for testing:
        k = round(s · N), at least 2 and at most N − 1
@@ -177,8 +182,23 @@ def split(accepted: list[tuple[int, float, float]], share: float) -> tuple[list[
     return cal, test
 
 
+OFF_SOURCE = "calibration off — data-sheet values (c = 0, σ = 1, catalogue Ks25)"
+
+
+def off(test_runs: list[int] | None = None, excluded: dict | None = None,
+        runs: list | None = None) -> Calibration:
+    """No calibration: data-sheet values only (Danfoss geometric flow, IWA 2021 Step 6)."""
+    from core import membrane
+    return Calibration(leak_coeff=0.0, sigma=1.0, ks25=membrane.KS25, share=0.0,
+                       source=OFF_SOURCE, calibration_runs=[],
+                       test_runs=list(test_runs if test_runs is not None
+                                      else DEFAULT.calibration_runs + DEFAULT.test_runs),
+                       excluded=dict(excluded or {}), runs=list(runs or []))
+
+
 def fit(workbook, share: float = DEFAULT_SHARE) -> Calibration:
-    """Reject bad runs, split the rest by `share`, fit c, σ and Ks,25 on the calibration runs."""
+    """Reject bad runs, split the rest by `share`, fit c, σ and Ks,25 on the calibration runs.
+    share ≤ 0 → calibration off (data-sheet values, every accepted run is a test run)."""
     excl, rows, accepted, freq = {}, {}, [], {}
     for e in workbook.experiments:
         m = _measured(e)
@@ -190,6 +210,15 @@ def fit(workbook, share: float = DEFAULT_SHARE) -> Calibration:
             excl[e.number] = reason
         else:
             accepted.append((e.number, freq[e.number], m["pressure"]))
+
+    if share <= 0:
+        acc = sorted(a[0] for a in accepted)
+        runs = [RunFit(e.number, freq[e.number], "test" if e.number in acc else "excluded",
+                       excl.get(e.number, ""),
+                       **{k: rows[e.number][k] for k in RunFit.__dataclass_fields__
+                          if e.number in rows and k in rows[e.number]})
+                for e in workbook.experiments]
+        return off(acc, excl, runs)
 
     if len(accepted) < 3:
         raise CalibrationError(

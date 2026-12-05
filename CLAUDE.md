@@ -46,8 +46,10 @@ single-element solution-diffusion laws apply.
 - one workbook + one share for the whole app: calib_ui.py (session state), upload and
   slider in the SIDEBAR (Full system, Comparison, Validation); app.py calls
   calib_ui.refresh() every rerun
-- no workbook loaded → pages show core/validation_stored.py (snapshot at default share;
-  test_stored_matches_workbook checks it — regenerate if the model changes)
+- sidebar toggle "Calibration on": OFF = data-sheet values (c = 0, σ = 1, catalogue Ks25;
+  calibration.fit(wb, 0) / calibration.off()), every accepted run is a test run
+- no workbook loaded → pages show core/validation_stored.py (snapshots: default share
+  and calibration off; tests check them — regenerate with python -m tests.make_stored)
 - core/validation.py: model vs lab for every run; drawn in experiments_page step 2
   (parity charts) and in the Full system calibration & validation section
 - Fitted when a workbook is loaded on the experiments page; DEFAULT = fit of

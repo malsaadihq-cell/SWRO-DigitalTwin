@@ -100,8 +100,9 @@ def max_abs_error(results: list[RunResult], role: str, key: str) -> float | None
     return max(v) if v else None
 
 
-def stored() -> list[RunResult]:
-    """The model against the Exp 1–13 workbook at the default share (no workbook needed)."""
-    from core.validation_stored import STORED
+def stored(calibrated: bool = True) -> list[RunResult]:
+    """The model against the Exp 1–13 workbook (no workbook needed): default share,
+    or calibration off."""
+    from core.validation_stored import STORED, STORED_OFF
     return [RunResult(n, f, role, reason, dict(lab), dict(sim))
-            for n, f, role, reason, lab, sim in STORED]
+            for n, f, role, reason, lab, sim in (STORED if calibrated else STORED_OFF)]

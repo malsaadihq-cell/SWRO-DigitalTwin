@@ -60,6 +60,15 @@ def share() -> float:
     return st.session_state.get("cal_share_v", round(C.DEFAULT_SHARE * 100)) / 100.0
 
 
+def cal_on() -> bool:
+    """Calibration switched on (off = data-sheet values, every accepted run is a test run)."""
+    return st.session_state.get("cal_on_v", True)
+
+
+def eff_share() -> float:
+    return share() if cal_on() else 0.0
+
+
 def data() -> bytes | None:
     return st.session_state.get("wb_bytes")
 
@@ -70,14 +79,14 @@ def refresh() -> None:
     cal, err = None, ""
     if d:
         try:
-            cal = _fit(d, share())
+            cal = _fit(d, eff_share())
         except C.CalibrationError as e:
             err = str(e)
         except Exception as e:          # unreadable workbook
             err = f"{type(e).__name__}: {e}"
     st.session_state["calibration"] = cal
     st.session_state["cal_error"] = err
-    C.use(cal)
+    C.use(cal if cal is not None or cal_on() else C.off())
 
 
 def loaded() -> bool:
@@ -88,11 +97,19 @@ def loaded() -> bool:
 def results():
     """Model against every run: from the loaded workbook, else the stored results."""
     if loaded():
-        return _compare(data(), share())
-    return V.stored()
+        return _compare(data(), eff_share())
+    return V.stored(cal_on())
 
 
 def source_caption() -> None:
+    if not cal_on():
+        st.caption("Calibration is **off**: the model uses the data-sheet values only — pump "
+                   "leakage c = 0 (the pump gives its geometric flow D·n), σ = 1 and the "
+                   "catalogue Ks25 (pure IWA 2021 Step 6). Every accepted run is a test run. "
+                   "Switch it on in the sidebar to see what the calibration adds.")
+        if not loaded():
+            st.caption("Stored results: Exp 1–13 workbook.")
+        return
     if loaded():
         st.caption(f"Results from **{st.session_state.get('wb_name', 'the loaded workbook')}** "
                    f"at a calibration share of {share() * 100:.0f} %.")
@@ -131,6 +148,16 @@ def sidebar_controls(key: str = "side", uploader: bool = True) -> None:
                 st.session_state["wb_name"] = up.name
                 refresh()
                 st.rerun()
+    t = f"{key}_on"
+    if t not in st.session_state:
+        st.session_state[t] = cal_on()
+
+    def _sync_on():
+        st.session_state["cal_on_v"] = st.session_state[t]
+
+    sb.toggle("Calibration on", key=t, on_change=_sync_on,
+              help="Off: data-sheet values only (c = 0, σ = 1, catalogue Ks25), to see "
+                   "what the calibration adds. Works with or without the workbook.")
     k = f"{key}_share"
     if k not in st.session_state:
         st.session_state[k] = round(share() * 100)
@@ -139,11 +166,14 @@ def sidebar_controls(key: str = "side", uploader: bool = True) -> None:
         st.session_state["cal_share_v"] = st.session_state[k]
 
     sb.slider("Calibration share (%)", SHARE_MIN, SHARE_MAX, step=SHARE_STEP, key=k,
-              on_change=_sync, disabled=d is None,
+              on_change=_sync, disabled=d is None or not cal_on(),
               help="Share of the accepted runs used to calibrate; the rest test the model. "
                    "Runs that fail a measurement check are rejected first. Needs the workbook.")
     cal = C.current()
-    if d and st.session_state.get("calibration") is not None:
+    if not cal_on():
+        sb.caption(f"Calibration off · {len(cal.test_runs)} test · {len(cal.excluded)} rejected"
+                   if d else "Calibration off · 8 test · 5 rejected")
+    elif d and st.session_state.get("calibration") is not None:
         sb.caption(f"{len(cal.calibration_runs)} calibration · {len(cal.test_runs)} test · "
                    f"{len(cal.excluded)} rejected")
     elif d is None:
@@ -198,6 +228,13 @@ def split_line(cal: C.Calibration) -> str:
             f"{acc} of {acc + len(cal.excluded)} runs passed the checks.")
 
 
+def off_note_sidebar() -> None:
+    """On pages without the calibration controls: say when the calibration is off."""
+    if not cal_on():
+        st.sidebar.warning("Calibration is **off** (data-sheet values). Switch it on in "
+                           "Full system → Plant calibration.")
+
+
 def status() -> None:
     """One line: which calibration the model is using."""
     cal = C.current()
@@ -205,6 +242,13 @@ def status() -> None:
     if err:
         st.warning(f"The loaded workbook could not be calibrated ({err}). "
                    "The model uses the stored calibration.")
+    if not cal_on():
+        rs = results()
+        g = lambda role: ", ".join(str(r.number) for r in rs if r.role == role)
+        n = lambda role: sum(r.role == role for r in rs)
+        st.markdown(f"**Calibration off** — **{n('test')} test** (Exp {g('test')}) · "
+                    f"**{n('excluded')} rejected** (Exp {g('excluded')}).")
+        return
     if not loaded():
         rs = V.stored()
         g = lambda role: ", ".join(str(r.number) for r in rs if r.role == role)
@@ -223,7 +267,8 @@ def cards(cal: C.Calibration) -> None:
                   f"{cal.leak_coeff * 60:.2f} m³/h.")
     b.metric("Salt reflection σ (–)", f"{cal.sigma:.5f}",
              help="Cp = Cfc·[(1 − σ) + Ks(T)/J] (Spiegler–Kedem with IWA 2021 Step 6).")
-    c.metric("Plant Ks,25 (L/m²·h)", f"{cal.ks25:.4f}",
+    c.metric("Plant Ks,25 (L/m²·h)" if cal_on() else "Catalogue Ks,25 (L/m²·h)",
+             f"{cal.ks25:.4f}",
              help=f"Catalogue Ks,25 = {membrane.KS25:.4f} L/m²·h.")
 
 
@@ -253,7 +298,9 @@ def accuracy_table(res: list[V.RunResult]) -> None:
     rows = []
     for key, label, unit in V.OUTPUTS:
         row = {"Output": label + (" (not calibrated)" if key in V.NOT_CALIBRATED else "")}
-        for role, name in (("calibration", "Calibration runs"), ("test", "Test runs")):
+        groups = (("calibration", "Calibration runs"), ("test", "Test runs")) if cal_on() \
+            else (("test", "Test runs"),)
+        for role, name in groups:
             m, x = V.mean_abs_error(res, role, key), V.max_abs_error(res, role, key)
             row[f"{name} — mean |error|"] = f"{m:.1f} %" if m is not None else "—"
             row[f"{name} — max |error|"] = f"{x:.1f} %" if x is not None else "—"
@@ -321,7 +368,8 @@ def _parity(res, key, label, unit, show_rejected, height=280):
 def _legend(show_rejected: bool) -> None:
     item = ('<span style="display:inline-flex;align-items:center;gap:.35rem;margin-right:1.2rem">'
             '<svg width="14" height="14" viewBox="0 0 14 14">{}</svg>{}</span>')
-    html = (item.format(f'<circle cx="7" cy="7" r="5.5" fill="{CH.LINE}"/>', "Calibration run")
+    html = ((item.format(f'<circle cx="7" cy="7" r="5.5" fill="{CH.LINE}"/>', "Calibration run")
+             if cal_on() else "")
             + item.format(f'<polygon points="7,1.5 13,12.5 1,12.5" fill="{TEST}"/>',
                           "Test run (not used in the fit)")
             + (item.format(f'<path d="M7 2v10M2 7h10" stroke="{REJECTED}" stroke-width="3"/>',

@@ -174,6 +174,10 @@ def sidebar() -> tuple[str, dict, dict]:
         calib_ui.sidebar_controls(uploader=False)
         return mode, {}, {}
 
+    if mode in ("Pump only", "Membrane only", "Valve only"):
+        import calib_ui
+        calib_ui.off_note_sidebar()
+
     keys = MODES[mode]["controls"]
     controls: dict = {}
 

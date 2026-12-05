@@ -39,6 +39,24 @@ def test_stored_matches_workbook():
                 assert s.sim[key] == pytest.approx(r.sim[key], rel=1e-3)
 
 
+@pytest.mark.skipif(not WORKBOOK.exists(), reason="project workbook not in tests/data")
+def test_stored_off_matches_workbook():
+    wb = X.load_workbook(WORKBOOK.read_bytes())
+    res = {r.number: r for r in V.compare(wb, C.fit(wb, 0.0))}
+    for s in V.stored(calibrated=False):
+        assert s.role == res[s.number].role
+        if s.sim["permeate_flow"] is not None:
+            assert s.sim["permeate_flow"] == pytest.approx(res[s.number].sim["permeate_flow"], rel=1e-3)
+
+
+def test_off_uses_data_sheet_values():
+    from core import membrane
+    cal = C.off()
+    assert (cal.leak_coeff, cal.sigma, cal.ks25) == (0.0, 1.0, membrane.KS25)
+    assert cal.calibration_runs == []
+    assert [r.number for r in V.stored(False) if r.role == "test"] == cal.test_runs
+
+
 def test_stored_split_is_default():
     st = V.stored()
     assert [r.number for r in st if r.role == "calibration"] == C.DEFAULT.calibration_runs
