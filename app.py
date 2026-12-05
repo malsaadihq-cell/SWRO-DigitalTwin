@@ -50,7 +50,6 @@ CHARTS = {
 }
 
 EXPERIMENTS_MODE = "Simulation & Experiments Comparison"
-VALIDATION_MODE = "Validation"
 
 MODES = {
     "Full system": dict(
@@ -65,12 +64,8 @@ MODES = {
         note="Load the lab workbook, pick an experiment: its frequency, valve resistance "
              "and feed conditions drive the full plant, and the simulated results are "
              "set beside the measured ones. Three plant parameters are fitted on a "
-             "share of the accepted runs and checked on the rest.",
-    ),
-    VALIDATION_MODE: dict(
-        controls=[], kpis=[], charts=[],
-        note="Model against lab for every accepted run: calibration and test runs "
-             "marked apart, ±10 % band. Same workbook and share slider as the other pages.",
+             "share of the accepted runs and checked on the rest; step 2 "
+             "draws the model against the lab for every run.",
     ),
     "Pump only": dict(
         controls=["frequency", "outlet_pressure"],
@@ -172,7 +167,11 @@ def sidebar() -> tuple[str, dict, dict]:
     mode = sim or doc or "Full system"
     st.sidebar.caption(MODES[mode]["note"])
 
-    if mode in DOC_MODES or mode in (EXPERIMENTS_MODE, VALIDATION_MODE):
+    if mode in DOC_MODES:
+        return mode, {}, {}
+    if mode == EXPERIMENTS_MODE:
+        import calib_ui
+        calib_ui.sidebar_controls(uploader=False)
         return mode, {}, {}
 
     keys = MODES[mode]["controls"]
@@ -213,6 +212,9 @@ def sidebar() -> tuple[str, dict, dict]:
         )
         st.sidebar.caption("Defaults are the medians of the plant's own runs; replace them "
                            "with your on-site readings.")
+    if mode == "Full system":
+        import calib_ui
+        calib_ui.sidebar_controls()
 
     return mode, controls, feed
 
@@ -313,10 +315,6 @@ def main() -> None:
     if mode == "Full system":
         import system_page
         system_page.render(controls, feed)
-        return
-    if mode == VALIDATION_MODE:
-        import validation_page
-        validation_page.render(controls, feed)
         return
     if mode == EXPERIMENTS_MODE:
         import experiments_page

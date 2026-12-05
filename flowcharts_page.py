@@ -138,12 +138,14 @@ COMPARISON = r"""flowchart TD
   subgraph B["2 · Conversions"]
     b["PSI → bar<br/>feed / brine EC under 1000 → read as mS/cm (× 1000)<br/>TDS = EC × k when no salinity row<br/>(k = 0.66 feed and brine, 0.50 permeate)<br/>K = P_brine / Q_brine²"]
   end
-  subgraph K["3 · Plant calibration"]
+  subgraph K["3 · Plant calibration and validation (page step 2)"]
     k1["run checks (measurements only):<br/>Qf ≤ D·n and (Pf + Pb)/2 − Δπ ≥ 10 bar"]
     k2["share slider: k = round(s · N) accepted runs → calibration<br/>(60 Hz first, spread over pressure); the rest → test"]
     k3["fit on calibration runs:<br/>c — pump leakage<br/>σ, Ks25 — salt transport"]
+    k4["validation: solve every run,<br/>model vs lab charts and accuracy<br/>(calibration vs test runs)"]
     k1 --> k2
     k2 --> k3
+    k3 --> k4
   end
   C["4 · User picks one experiment<br/>(shown as calibration / test / excluded)"]
   subgraph D["5 · Simulation inputs"]
@@ -177,7 +179,7 @@ COMPARISON = r"""flowchart TD
   IN --> a
   a --> b
   b --> k1
-  k3 --> C
+  k4 --> C
   C --> d
   d --> e1
   e3 -->|yes| f
@@ -215,8 +217,6 @@ OVERVIEW = r"""flowchart LR
   V --> S
   S --> C
   CAL --> C
-  S --> VA["Block 7<br/>Validation"]
-  CAL --> VA
 """
 
 CALIBRATION = r"""flowchart TD
@@ -245,7 +245,7 @@ CALIBRATION = r"""flowchart TD
     f2["y_i = Cp_i / Cfc_i,   x_i = 1.03^(T_i − 25) / J_i<br/>straight-line fit  y = a + b·x<br/>σ = 1 − a,   Ks25 = b"]
   end
   D["Keep the stored calibration<br/>(fit of the Exp 1–13 workbook)"]
-  OUT["Calibration<br/>• c (m³/h per bar) → pump<br/>• σ, Ks25 (L/m²·h) → membrane Step 6<br/>• role of every run → full system, comparison, validation"]
+  OUT["Calibration<br/>• c (m³/h per bar) → pump<br/>• σ, Ks25 (L/m²·h) → membrane Step 6<br/>• role of every run → full system and comparison"]
 
   IN --> a
   a --> b1
@@ -268,7 +268,7 @@ CALIBRATION = r"""flowchart TD
 """
 
 VALIDATION = r"""flowchart TD
-  IN["Lab workbook + calibration<br/>(same workbook and share slider on Full system,<br/>Comparison and Validation pages)"]
+  IN["Lab workbook + calibration<br/>(same workbook and share slider in the sidebar<br/>of Full system and Comparison)"]
   subgraph A["1 · Every run with the four inputs"]
     a["f, K = P_brine / Q_brine², feed TDS, feed T"]
   end
@@ -282,7 +282,7 @@ VALIDATION = r"""flowchart TD
   CR["Calibration run — circle"]
   TR["Test run — triangle<br/>(not used in the fit)"]
   XR["Rejected run — hidden<br/>(shown on request)"]
-  OUT["Page output<br/>• model vs lab chart per output, ±10 % band<br/>• mean and max |error|: calibration vs test runs<br/>• every run with its role and reason"]
+  OUT["Step 2 output<br/>• model vs lab chart per output, ±10 % band<br/>• mean and max |error|: calibration vs test runs<br/>• every run with its role and reason"]
   IN --> a
   a --> b
   b --> c
@@ -353,7 +353,7 @@ CHARTS = [
     ("Overview", "How the blocks connect",
      "Each block is a separate model file. Calibration fits three plant parameters from the "
      "workbook; the pump and membrane use them; the full system couples pump, membrane and "
-     "valve; the comparison sets the result beside the lab readings.", OVERVIEW, 490),
+     "valve; the comparison sets the result beside the lab readings.", OVERVIEW, 420),
     ("Block 1 · core/pump.py", "Pump — speed → flow → power",
      "Positive-displacement pump: geometric flow at the motor speed less a leakage "
      "proportional to the outlet pressure (coefficient c from the calibration); power from the "
@@ -384,9 +384,10 @@ CHARTS = [
      "Reads the lab workbook as it is, fits the three plant parameters on a share of the accepted runs, "
      "drives the coupled plant with one experiment's frequency, valve resistance and feed "
      "conditions, and sets the simulated results beside the lab values. The accuracy table "
-     "separates calibration runs from test runs.", COMPARISON, 4294),
-    ("Block 7 · validation_page.py + core/validation.py", "Validation — model against every run",
-     "Solves the coupled plant for every run and draws model against lab for each output, "
+     "separates calibration runs from test runs.", COMPARISON, 4340),
+    ("Block 6, step 2 · core/validation.py", "Validation — model against every run",
+     "Part of the comparison page. Solves the coupled plant for every run and draws model "
+     "against lab for each output, "
      "calibration runs and test runs marked apart, with a ±10 % band and the mean and maximum "
      "error of each group.", VALIDATION, 1370),
 ]

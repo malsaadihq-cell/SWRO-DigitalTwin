@@ -1,6 +1,6 @@
 """Simulation & Experiments Comparison.
 
-Replaces the old Validation page. One flow, top to bottom:
+One flow, top to bottom:
 
     1. Load the experiment workbook (.xlsx)
     2. Pick an experiment — the count is detected from the sheet
@@ -8,6 +8,11 @@ Replaces the old Validation page. One flow, top to bottom:
     4. Lab vs simulation for every predicted quantity, with the difference and % —
        numbers only, no pass/fail verdict
     5. The equations behind every simulated value, each linked both ways to its row
+
+Step 2 is the calibration and validation of the model on all runs: model
+against lab for every output (calibration and test runs apart, ±10 % band),
+with the accuracy of each group. Before a workbook is loaded it shows the
+stored results.
 
 The full coupled plant (core.system.simulate) is driven by the two knobs and
 the feed conditions taken from the workbook. The valve knob is the run's
@@ -395,16 +400,28 @@ def _calibration() -> None:
     st.caption("Three quantities belong to this pump and this element and are in no data "
                "sheet. Runs whose measurements fail a physical check are rejected; a share "
                "of the accepted runs fits the three values and the rest test them.")
-    U.share_slider("share_experiments")
+    st.caption("Calibration share: slider in the sidebar (**Plant calibration**).")
     U.status()
+    U.source_caption()
     res = U.results()
-    if res is None:
-        return
     cal = C.current()
     U.cards(cal)
     U.fit_explainer(cal)
-    U.run_table(res, cal)
+
+    st.markdown("**Permeate flow — model against lab**")
+    U.parity_grid(res, keys=["permeate_flow"], columns=2, height=420)
+    st.markdown("**All outputs — model against lab**")
+    show_rej = st.toggle("Show rejected runs", value=False,
+                         help="Runs that failed a measurement check. Not used for "
+                              "calibration or testing.")
+    U.parity_grid(res, show_rejected=show_rej)
+    st.markdown("**Accuracy**")
     U.accuracy_table(res)
+    with st.expander("Every run — role and error"):
+        U.run_table(res)
+    st.caption("Shaft power and SEC are not calibrated: the workbook power is hand-calculated "
+               "for Exp 1–5, calibrated against the site reading for Exp 6–9 and read from the "
+               "VFD for Exp 10–13.")
 
 
 # ---------------------------------------------------------------------------
@@ -418,16 +435,19 @@ def render(controls: dict | None = None, feed: dict | None = None) -> None:
 
     # 1 — workbook
     _step(1, "Load the experiment workbook")
-    if not U.workbook_input("wb_experiments"):
+    has_wb = U.workbook_input("wb_experiments")
+    if not has_wb:
         st.info("Upload the workbook with the “Readings” sheet — one column per "
-                "experiment (Exp 1, Exp 2, …). The number of experiments is read from it.")
+                "experiment (Exp 1, Exp 2, …). Until then, step 2 shows the stored results "
+                "and steps 3–7 wait for the workbook.")
+
+    # 2 — calibration and validation (stored results until a workbook is loaded)
+    _step(2, "Plant calibration and validation")
+    _calibration()
+    if not has_wb:
         return
     wb = U._parse(U.data())
     cal = st.session_state.get("calibration")
-
-    # 2 — calibration
-    _step(2, "Plant calibration and validation")
-    _calibration()
 
     # 3 — experiment
     _step(3, "Choose the experiment")

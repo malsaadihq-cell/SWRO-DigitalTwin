@@ -43,9 +43,13 @@ single-element solution-diffusion laws apply.
 - runs that fail a check are REJECTED automatically
 - share slider s (default 60 %): k = round(s·N) accepted runs calibrate (2 ≤ k ≤ N−1),
   60 Hz first, spread evenly over feed pressure; the rest → test. Deterministic.
-- one workbook + one share for the whole app: calib_ui.py (session state);
-  app.py calls calib_ui.refresh() every rerun
-- core/validation.py + validation_page.py: model vs lab for every run (parity charts)
+- one workbook + one share for the whole app: calib_ui.py (session state), upload and
+  slider in the SIDEBAR (Full system, Comparison, Validation); app.py calls
+  calib_ui.refresh() every rerun
+- no workbook loaded → pages show core/validation_stored.py (snapshot at default share;
+  test_stored_matches_workbook checks it — regenerate if the model changes)
+- core/validation.py: model vs lab for every run; drawn in experiments_page step 2
+  (parity charts) and in the Full system calibration & validation section
 - Fitted when a workbook is loaded on the experiments page; DEFAULT = fit of
   experiments_Data_1-13.xlsx (cal Exp 1,4,5,6,9; test Exp 11,12,13)
 - Report the TEST-run accuracy, never the calibration-run accuracy, as the result

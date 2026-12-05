@@ -201,19 +201,14 @@ def _validation() -> None:
     import calib_ui as U
     from core import calibration as CAL
     st.subheader("Calibration & validation")
-    st.caption("The KPIs above use the plant calibration below. Load the workbook to "
-               "recalibrate; the slider sets the share of accepted runs used for "
-               "calibration, the rest test the model.")
-    loaded = U.workbook_input("wb_system")
-    U.share_slider("share_system")
+    st.caption("The KPIs above use this plant calibration. To recalibrate, load the workbook "
+               "and set the calibration share in the sidebar (**Plant calibration**).")
     U.status()
     U.cards(CAL.current())
-    res = U.results() if loaded else None
-    if res is None:
-        return
-    U.parity_grid(res, keys=["operating_pressure", "permeate_flow", "permeate_tds"])
-    U.accuracy_table(res)
-    st.caption("All outputs, every run and the rejected runs: Validation page.")
+    U.source_caption()
+    U.parity_grid(U.results(), keys=["permeate_flow", "operating_pressure", "permeate_tds"])
+    U.accuracy_table(U.results())
+    st.caption("All outputs and every run: Simulation & Experiments Comparison, step 2.")
 
 
 def _assumptions():
@@ -230,7 +225,7 @@ def _assumptions():
             "- **Pump, membrane and valve** use the Danfoss / ESS / IWA 2021 laws and the "
             "measured valve resistance. Three plant parameters — pump leakage c, salt "
             "reflection σ and plant Ks — are calibrated on a share of the accepted plant runs "
-            "and checked on the rest (section above and the Validation page).\n"
+            "and checked on the rest (section above and the comparison page).\n"
             "- Feed salinity and temperature come from your readings; feed salinity is a grab "
             "sample.\n"
             "- At seawater salinity the valve throttles 30–60 bar across one seat, so "
@@ -282,6 +277,9 @@ def render(controls: dict, feed: dict) -> None:
         st.warning("Notes:  " + "  •  ".join(r.warnings))
 
     st.subheader("Plant KPIs")
+    st.caption("Calibrated model — the model-against-lab charts are in **Calibration & "
+               "validation** at the bottom of this page; workbook and calibration share in "
+               "the sidebar.")
     _kpis(r)
 
     st.divider()

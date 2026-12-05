@@ -98,3 +98,10 @@ def mean_abs_error(results: list[RunResult], role: str, key: str) -> float | Non
 def max_abs_error(results: list[RunResult], role: str, key: str) -> float | None:
     v = [abs(x) for x in (r.error(key) for r in results if r.role == role) if x is not None]
     return max(v) if v else None
+
+
+def stored() -> list[RunResult]:
+    """The model against the Exp 1–13 workbook at the default share (no workbook needed)."""
+    from core.validation_stored import STORED
+    return [RunResult(n, f, role, reason, dict(lab), dict(sim))
+            for n, f, role, reason, lab, sim in STORED]

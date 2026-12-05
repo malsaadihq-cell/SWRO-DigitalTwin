@@ -1,16 +1,18 @@
 """Calibration & validation — shared Streamlit pieces.
 
-One workbook and one calibration for the whole app. The workbook can be
-loaded on the Full system, Experiments comparison or Validation page; it is
-kept in the session, so every page uses the same calibration.
+One workbook and one calibration for the whole app. The workbook and the
+share slider sit in the sidebar of the Full system and Experiments comparison
+pages; they are kept in the session, so every page agrees. Before a
+workbook is loaded the pages show the stored results (core/validation_stored.py).
 
     refresh()            app.py, every rerun: fit the workbook at the chosen share
-    workbook_input(key)  uploader (or the name of the workbook already loaded)
-    share_slider(key)    share of the accepted runs used for calibration
+    sidebar_controls()   sidebar: workbook upload + calibration share slider
+    workbook_input(key)  in-page uploader (experiments page, step 1)
+    results()            model vs lab for every run (loaded workbook, else stored)
     cards(cal)           the three fitted values
     split_line(cal)      "5 calibration · 3 test · 5 rejected"
     accuracy_table(res)  mean |error| per output, calibration vs test runs
-    run_table(res, cal)  every run: role, reason, error per output
+    run_table(res)       every run: role, reason, error per output
     parity_grid(res)     model against lab, one small chart per output
 """
 from __future__ import annotations
@@ -78,12 +80,75 @@ def refresh() -> None:
     C.use(cal)
 
 
+def loaded() -> bool:
+    """A workbook is loaded and calibrated."""
+    return bool(data()) and st.session_state.get("calibration") is not None
+
+
 def results():
-    """Model against every run, or None when no workbook is loaded / fit failed."""
+    """Model against every run: from the loaded workbook, else the stored results."""
+    if loaded():
+        return _compare(data(), share())
+    return V.stored()
+
+
+def source_caption() -> None:
+    if loaded():
+        st.caption(f"Results from **{st.session_state.get('wb_name', 'the loaded workbook')}** "
+                   f"at a calibration share of {share() * 100:.0f} %.")
+    else:
+        st.caption("Stored results: Exp 1–13 workbook at the default share (60 %). Load the "
+                   "workbook in the sidebar (**Plant calibration**) to change the share.")
+
+
+def sidebar_controls(key: str = "side", uploader: bool = True) -> None:
+    """Workbook upload and share slider, in the sidebar (no uploader where the page has one)."""
+    sb = st.sidebar
+    sb.divider()
+    sb.markdown("**Plant calibration**")
     d = data()
-    if not d or st.session_state.get("calibration") is None:
-        return None
-    return _compare(d, share())
+    if d:
+        wb = _parse(d)
+        sb.caption(f"Workbook: {st.session_state.get('wb_name', 'workbook')} "
+                   f"({wb.count} experiments)")
+        if sb.button("Remove workbook", key=f"{key}_rm"):
+            for k in ("wb_bytes", "wb_name"):
+                st.session_state.pop(k, None)
+            refresh()
+            st.rerun()
+    elif not uploader:
+        sb.caption("Load the workbook in step 1 of the page.")
+    else:
+        up = sb.file_uploader("Experiment workbook (.xlsx)", type=["xlsx", "xlsm"],
+                              key=f"{key}_wb")
+        if up is not None:
+            try:
+                _parse(up.getvalue())
+            except Exception as err:
+                sb.error(f"The workbook could not be read: {err}")
+            else:
+                st.session_state["wb_bytes"] = up.getvalue()
+                st.session_state["wb_name"] = up.name
+                refresh()
+                st.rerun()
+    k = f"{key}_share"
+    if k not in st.session_state:
+        st.session_state[k] = round(share() * 100)
+
+    def _sync():
+        st.session_state["cal_share_v"] = st.session_state[k]
+
+    sb.slider("Calibration share (%)", SHARE_MIN, SHARE_MAX, step=SHARE_STEP, key=k,
+              on_change=_sync, disabled=d is None,
+              help="Share of the accepted runs used to calibrate; the rest test the model. "
+                   "Runs that fail a measurement check are rejected first. Needs the workbook.")
+    cal = C.current()
+    if d and st.session_state.get("calibration") is not None:
+        sb.caption(f"{len(cal.calibration_runs)} calibration · {len(cal.test_runs)} test · "
+                   f"{len(cal.excluded)} rejected")
+    elif d is None:
+        sb.caption("Stored calibration: 5 calibration · 3 test · 5 rejected. "
+                   "Load the workbook to change the share.")
 
 
 # ---------------------------------------------------------------------------
@@ -121,21 +186,6 @@ def workbook_input(key: str) -> bool:
     st.rerun()
 
 
-def share_slider(key: str) -> None:
-    """Share of the accepted runs used for calibration; the same value on every page."""
-    if key not in st.session_state:
-        st.session_state[key] = round(share() * 100)
-
-    def _sync():
-        st.session_state["cal_share_v"] = st.session_state[key]
-
-    st.slider("Share of accepted runs used for calibration (%)", SHARE_MIN, SHARE_MAX,
-              step=SHARE_STEP, key=key, on_change=_sync, disabled=data() is None,
-              help="The rest of the accepted runs are kept for testing. At least 2 runs "
-                   "calibrate and at least 1 tests. 60 Hz runs are taken first, spread "
-                   "evenly across the feed-pressure range.")
-
-
 # ---------------------------------------------------------------------------
 # outputs
 # ---------------------------------------------------------------------------
@@ -155,9 +205,13 @@ def status() -> None:
     if err:
         st.warning(f"The loaded workbook could not be calibrated ({err}). "
                    "The model uses the stored calibration.")
-    if data() is None or st.session_state.get("calibration") is None:
-        st.caption(f"Model uses the **stored calibration** — {cal.source}. "
-                   "Load the workbook to recalibrate and to change the share.")
+    if not loaded():
+        rs = V.stored()
+        g = lambda role: ", ".join(str(r.number) for r in rs if r.role == role)
+        n = lambda role: sum(r.role == role for r in rs)
+        st.markdown(f"**Stored calibration** — **{n('calibration')} calibration** "
+                    f"(Exp {g('calibration')}) · **{n('test')} test** (Exp {g('test')}) · "
+                    f"**{n('excluded')} rejected** (Exp {g('excluded')}).")
     else:
         st.markdown(split_line(cal))
 
@@ -209,22 +263,21 @@ def accuracy_table(res: list[V.RunResult]) -> None:
                "so their error is the honest measure of the model.")
 
 
-def run_table(res: list[V.RunResult], cal: C.Calibration) -> None:
-    by_num = {r.number: r for r in res}
+def run_table(res: list[V.RunResult]) -> None:
     rows = []
-    for rf in cal.runs:
-        r = by_num.get(rf.number)
-        row = {"Run": f"Exp {rf.number}", "Hz": f"{rf.frequency:.0f}",
-               "Feed (bar)": f"{rf.pressure:.1f}" if rf.pressure else "—",
-               "Role": ROLE_TEXT[rf.role], "Reason": rf.reason}
+    for r in sorted(res, key=lambda r: r.number):
+        p = r.lab.get("operating_pressure")
+        row = {"Run": f"Exp {r.number}", "Hz": f"{r.frequency:.0f}",
+               "Feed (bar)": f"{p:.1f}" if V._ok(p) else "—",
+               "Role": ROLE_TEXT[r.role], "Reason": r.reason}
         for key, label, _ in V.OUTPUTS:
-            e = r.error(key) if r else None
+            e = r.error(key)
             row[label] = f"{e:+.1f} %" if e is not None else "—"
         rows.append(row)
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
-def _parity(res, key, label, unit, show_rejected):
+def _parity(res, key, label, unit, show_rejected, height=280):
     pts = []
     for r in res:
         if r.role == "excluded" and not show_rejected:
@@ -262,7 +315,7 @@ def _parity(res, key, label, unit, show_rejected):
                  alt.Tooltip("model:Q", format=".3g"), "error"])
     title = label + (" — not calibrated" if key in V.NOT_CALIBRATED else "")
     return CH.style(alt.layer(band, line, pts_l),
-                    title, height=280)
+                    title, height=height)
 
 
 def _legend(show_rejected: bool) -> None:
@@ -280,13 +333,13 @@ def _legend(show_rejected: bool) -> None:
 
 
 def parity_grid(res: list[V.RunResult], show_rejected: bool = False,
-                keys: list[str] | None = None, columns: int = 3) -> None:
+                keys: list[str] | None = None, columns: int = 3, height: int = 280) -> None:
     _legend(show_rejected)
     outs = [o for o in V.OUTPUTS if keys is None or o[0] in keys]
     for i in range(0, len(outs), columns):
         cols = st.columns(columns)
         for col, (key, label, unit) in zip(cols, outs[i:i + columns]):
-            ch = _parity(res, key, label, unit, show_rejected)
+            ch = _parity(res, key, label, unit, show_rejected, height)
             with col:
                 if ch is None:
                     st.caption(f"{label}: no data.")
