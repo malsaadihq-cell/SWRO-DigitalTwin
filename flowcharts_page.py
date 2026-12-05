@@ -199,13 +199,13 @@ COMPARISON = r"""flowchart TD
 
 # (tag, title, description, mermaid source, measured height in px)
 OVERVIEW = r"""flowchart LR
-  WB["Lab workbook<br/>13 runs"]
-  CAL["Block 4<br/>Calibration<br/>c · σ · Ks25"]
+  WB["Lab workbook"]
+  CAL["Block 4<br/>Calibration"]
   P["Block 1<br/>Pump"]
   M["Block 2<br/>Membrane"]
   V["Block 3<br/>Valve"]
-  S["Block 5<br/>Full system<br/>solve P"]
-  C["Block 6<br/>Comparison &<br/>validation"]
+  S["Block 5<br/>Full system"]
+  C["Block 6<br/>Comparison"]
   WB --> CAL
   WB --> C
   CAL --> P
