@@ -68,7 +68,7 @@ MODES = {
     ),
     LIVE_MODE: dict(
         controls=[], kpis=[], charts=[],
-        note="Live plant readings.",
+        note="A phone acts as the plant and sends live readings; the twin analyses them.",
     ),
     "Pump only": dict(
         controls=["frequency", "outlet_pressure"],
@@ -340,6 +340,12 @@ def main() -> None:
     # share slider are kept in the session (calib_ui), so every page agrees.
     import calib_ui
     calib_ui.refresh()
+
+    # A phone opened with ?device=phone acts as the plant for the Live reading block.
+    if st.query_params.get("device") == "phone":
+        import live_page
+        live_page.render_phone(st.query_params.get("ch", ""))
+        return
 
     mode, controls, feed = sidebar()
 

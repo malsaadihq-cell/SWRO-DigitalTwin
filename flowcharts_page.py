@@ -217,6 +217,48 @@ OVERVIEW = r"""flowchart LR
   V --> S
   S --> C
   CAL --> C
+  PH["Plant readings<br/>(phone / edge)"]
+  LR["Block 7<br/>Live reading"]
+  PH --> LR
+  S --> LR
+  LR -.->|setpoints| PH
+"""
+
+LIVE = r"""flowchart TD
+  SND["Sender — phone acting as the plant (simulation)<br/>or edge service at the skid (next step)"]
+  subgraph A["1 · Readings, every 1 s, per channel"]
+    a["VFD Hz, kW · PT-101, PT-201 · FT-101, FT-201, FT-301<br/>AT-101 EC + T · AT-201 EC · AIT-301 EC"]
+  end
+  DB[("Store<br/>readings · setpoints")]
+  subgraph B["2 · Derived values — readings only"]
+    b["TDS = EC × k (0.66 feed, brine · 0.50 permeate)<br/>recovery = FT-301 / FT-101 · flux = Qp · 1000 / A<br/>rejection = 1 − Cp / Cf · SEC = kW / Qp<br/>K = PT-201 / FT-201²"]
+  end
+  subgraph C["3 · Model at the same inputs"]
+    c["Full system solve with f, K, feed TDS, T<br/>(mean of the last 10 readings)"]
+  end
+  subgraph D["4 · Measured vs predicted"]
+    d["difference = 100 · (measured − model) / model<br/>alert band = 2 × largest test-run difference (≥ 5 %)"]
+  end
+  subgraph E["5 · Alerts"]
+    e["pump flow low → pump wear / leakage<br/>permeate low at same pressure → fouling<br/>permeate TDS high → salt passage<br/>power high → pump efficiency<br/>flow balance · pressure 30–70 bar · brine ≥ 2.7 m³/h · Qb/Qp ≥ 5"]
+  end
+  subgraph F["6 · Setpoints"]
+    f["twin mode (Balanced, Max product, Eco, Gentle, Target)<br/>→ pump Hz and valve K → store"]
+  end
+  CHK{"sender limit check<br/>30–70 bar, brine ≥ 2.7 m³/h"}
+  OUT["Page output<br/>• live readings and KPIs<br/>• measured vs predicted, alerts<br/>• trends · setpoints sent"]
+  SND --> a
+  a --> DB
+  DB --> b
+  b --> c
+  c --> d
+  d --> e
+  e --> OUT
+  f --> DB
+  DB --> CHK
+  CHK -->|ok| SND
+  class OUT out
+  classDef out stroke-width:3px;
 """
 
 CALIBRATION = r"""flowchart TD
@@ -358,7 +400,8 @@ CHARTS = [
     ("Overview", "How the blocks connect",
      "Each block is a separate model file. Calibration fits four plant parameters from the "
      "workbook; the pump and membrane use them; the full system couples pump, membrane and "
-     "valve; the comparison sets the result beside the lab readings.", OVERVIEW, 420),
+     "valve; the comparison sets the result beside the lab readings; the live reading sets it "
+     "beside the plant readings as they arrive.", OVERVIEW, 500),
     ("Block 1 · core/pump.py", "Pump — speed → flow → power",
      "Positive-displacement pump: geometric flow at the motor speed less a leakage "
      "proportional to the outlet pressure (coefficient c from the calibration); power from the "
@@ -395,6 +438,11 @@ CHARTS = [
      "against lab for each output, "
      "calibration runs and test runs marked apart, with a ±10 % band and the mean and maximum "
      "error of each group.", VALIDATION, 1370),
+    ("Block 7 · live_page.py + core/live.py", "Live reading — plant readings → analysis → setpoints",
+     "A sender writes the instrument readings every second; in this simulation a phone acts "
+     "as the plant. The twin derives the KPIs, solves the model at the same inputs, compares, "
+     "raises alerts and sends setpoints back; the sender checks the limits before applying "
+     "them.", LIVE, 1910),
 ]
 
 _FRAME = """<!doctype html><html><head><meta charset="utf-8">

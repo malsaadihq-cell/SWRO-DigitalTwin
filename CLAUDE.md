@@ -97,4 +97,10 @@ single-element solution-diffusion laws apply.
 - Sidebar: KAU logo (assets/kau_logo.png), navigation buttons (Model / Plant data /
   Documentation), page controls, plant calibration, team names.
 - home_page.py: Home (default page): plant, model accuracy on the test runs, page links, team.
-- live_page.py: "Live reading" block (placeholder; details to come).
+- Live reading (simulation): live_page.py + core/live.py. A phone opened at
+  ?device=phone&ch=CODE acts as the plant (virtual plant with fouling / pump wear /
+  salt passage / noise, or manual readings) and writes readings (tags of the plant
+  instrument list) every 1 s to a SQLite store (SWRO_LIVE_DB, temp dir). The app
+  page reads the store: KPIs, model at the same inputs, measured vs predicted,
+  alerts (band = 2 × max test-run difference, ≥ 5 %), trends, setpoints back.
+- edge/edge_service.py: next step — Modbus RTU poller writing to the same store.
