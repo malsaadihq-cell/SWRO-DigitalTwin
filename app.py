@@ -49,8 +49,13 @@ CHARTS = {
 
 EXPERIMENTS_MODE = "Simulation & Experiments Comparison"
 LIVE_MODE = "Live reading"
+HOME_MODE = "Home"
 
 MODES = {
+    HOME_MODE: dict(
+        controls=[], kpis=[], charts=[],
+        note="Project overview.",
+    ),
     "Full system": dict(
         controls=["frequency", "valve_resistance"],
         kpis=["recovery", "flux", "rejection", "sec"],
@@ -96,7 +101,7 @@ MODES = {
 # The sidebar shows the working (simulation) blocks and the documentation pages as
 # two separate groups with a gap between them.
 DOC_MODES = ["Architecture", "Flowcharts"]
-SIM_MODES = [m for m in MODES if m not in DOC_MODES]
+SIM_MODES = [m for m in MODES if m not in DOC_MODES and m != HOME_MODE]
 
 PLACEHOLDER = "—"
 
@@ -134,11 +139,13 @@ WHATIF_CONTROLS: list[str] = []
 
 # Navigation: (group, [modes]); labels shown in the sidebar
 NAV = [
+    (None, [HOME_MODE]),
     ("Model", ["Full system", "Pump only", "Membrane only", "Valve only"]),
     ("Plant data", [EXPERIMENTS_MODE, LIVE_MODE]),
     ("Documentation", ["Architecture", "Flowcharts"]),
 ]
 NAV_LABEL = {
+    HOME_MODE: "Home",
     "Full system": "Full system", "Pump only": "Pump", "Membrane only": "Membrane",
     "Valve only": "Valve", EXPERIMENTS_MODE: "Simulation vs experiments",
     LIVE_MODE: "Live reading", "Architecture": "Architecture", "Flowcharts": "Flowcharts",
@@ -194,11 +201,12 @@ def _brand() -> None:
 
 
 def _nav() -> str:
-    mode = st.session_state.setdefault("mode", "Full system")
+    mode = st.session_state.setdefault("mode", HOME_MODE)
     if mode not in MODES:
-        mode = st.session_state["mode"] = "Full system"
+        mode = st.session_state["mode"] = HOME_MODE
     for group, items in NAV:
-        _group(group)
+        if group:
+            _group(group)
         for m in items:
             st.sidebar.button(NAV_LABEL[m], key=f"nav_{m}", on_click=_go, args=(m,),
                               type="primary" if m == mode else "secondary",
@@ -216,14 +224,15 @@ def _team() -> None:
 def sidebar() -> tuple[str, dict, dict]:
     _brand()
     mode = _nav()
-    st.sidebar.caption(MODES[mode]["note"])
+    if mode != HOME_MODE:
+        st.sidebar.caption(MODES[mode]["note"])
     mode_, controls, feed = _controls(mode)
     _team()
     return mode_, controls, feed
 
 
 def _controls(mode: str) -> tuple[str, dict, dict]:
-    if mode in DOC_MODES or mode == LIVE_MODE:
+    if mode in DOC_MODES or mode in (LIVE_MODE, HOME_MODE):
         return mode, {}, {}
     if mode == EXPERIMENTS_MODE:
         import calib_ui
@@ -325,9 +334,6 @@ def main() -> None:
         layout="wide",
     )
 
-    st.title("SWRO Digital Twin — Rabigh Pilot Plant")
-    st.caption("Steady-state model of the single-element seawater RO pilot plant · "
-               "King Abdulaziz University, Rabigh · Water Research Center")
 
     # Plant calibration (pump leakage, membrane salt transport): fitted to the loaded
     # workbook at the chosen share, else the stored default. The workbook and the
@@ -336,6 +342,16 @@ def main() -> None:
     calib_ui.refresh()
 
     mode, controls, feed = sidebar()
+
+    if mode != HOME_MODE:
+        st.title("SWRO Digital Twin — Rabigh Pilot Plant")
+        st.caption("Steady-state model of the single-element seawater RO pilot plant · "
+                   "King Abdulaziz University, Rabigh · Water Research Center")
+
+    if mode == HOME_MODE:
+        import home_page
+        home_page.render(TEAM, SUPERVISOR, LOGO, _go)
+        return
 
     # Architecture overview is its own page (no plant schematic needed).
     if mode == "Architecture":

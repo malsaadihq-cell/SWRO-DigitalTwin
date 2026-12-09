@@ -96,4 +96,5 @@ single-element solution-diffusion laws apply.
 ## App shell
 - Sidebar: KAU logo (assets/kau_logo.png), navigation buttons (Model / Plant data /
   Documentation), page controls, plant calibration, team names.
+- home_page.py: Home (default page): plant, model accuracy on the test runs, page links, team.
 - live_page.py: "Live reading" block (placeholder; details to come).
