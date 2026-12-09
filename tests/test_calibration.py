@@ -74,3 +74,4 @@ def test_default_is_the_workbook_fit():
     assert cal.leak_coeff == pytest.approx(C.DEFAULT.leak_coeff, rel=1e-3)
     assert cal.sigma == pytest.approx(C.DEFAULT.sigma, abs=1e-5)
     assert cal.ks25 == pytest.approx(C.DEFAULT.ks25, rel=1e-3)
+    assert cal.calc_factor == pytest.approx(C.DEFAULT.calc_factor, rel=1e-3)

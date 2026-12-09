@@ -1,9 +1,7 @@
-"""Digital twin of the Rabigh pilot SWRO plant — interface foundation.
+"""Digital twin of the Rabigh pilot SWRO plant — app shell.
 
-This is the SHELL only: the controls, the KPI slots, the chart slots, and
-one clearly-marked seam where the model will plug in. There is no physics
-here yet. Every result reads "—" until the pump / membrane / valve models
-are connected, one block at a time.
+Sidebar (logo, navigation, the controls of the current page, plant
+calibration, team) and the page router. Each block has its own page module.
 
 Run:  streamlit run app.py
 """
@@ -50,53 +48,48 @@ CHARTS = {
 }
 
 EXPERIMENTS_MODE = "Simulation & Experiments Comparison"
+LIVE_MODE = "Live reading"
 
 MODES = {
     "Full system": dict(
         controls=["frequency", "valve_resistance"],
         kpis=["recovery", "flux", "rejection", "sec"],
         charts=["flux_vs_p", "sec_vs_rec", "rej_vs_p"],
-        note="Both knobs are live. "
-             "The model solves the operating point and every KPI.",
+        note="Set the frequency and the valve; the model solves the operating point.",
     ),
     EXPERIMENTS_MODE: dict(
         controls=[], kpis=[], charts=[],
-        note="Load the lab workbook, pick an experiment: its frequency, valve resistance "
-             "and feed conditions drive the full plant, and the simulated results are "
-             "set beside the measured ones. Three plant parameters are fitted on a "
-             "share of the accepted runs and checked on the rest; step 2 "
-             "draws the model against the lab for every run.",
+        note="Model against the lab runs: calibration, validation and one run in detail.",
+    ),
+    LIVE_MODE: dict(
+        controls=[], kpis=[], charts=[],
+        note="Live plant readings.",
     ),
     "Pump only": dict(
         controls=["frequency", "outlet_pressure"],
         kpis=["feed_flow", "shaft_power"],
         charts=["flow_vs_freq", "power_vs_p"],
-        note="Danfoss APP 11/1500. Frequency sets flow; outlet pressure is a "
-             "free input here (in the full system it is solved).",
+        note="Danfoss APP 11/1500: flow and power at a frequency and outlet pressure.",
     ),
     "Membrane only": dict(
         controls=["feed_pressure"],
         kpis=["permeate_flow", "flux", "rejection"],
         charts=["flux_vs_p", "rej_vs_p"],
-        note="Drive the element with a feed pressure directly; the pump is out of the "
-             "loop here. Feed TDS, temperature and flow come from the feed conditions "
-             "below. Kw is the catalogue value (new element); salt transport is calibrated.",
+        note="Hydranautics SWC4 MAX: permeate flow and quality at a feed pressure.",
     ),
     "Valve only": dict(
         controls=["valve_resistance", "brine_flow"],
         kpis=["valve_flow"],
         charts=["brine_vs_k"],
-        note="The valve is a resistance K, measured from its effect (brine pressure ÷ "
-             "brine flow²) because the hand-wheel position is not recorded. The model "
-             "gives the back-pressure K·Q² (which sets the recovery).",
+        note="Brine globe valve: back-pressure K·Q² from the measured resistance K.",
     ),
     "Architecture": dict(
         controls=[], kpis=[], charts=[],
-        note="System overview — how the whole digital twin fits together.",
+        note="How the digital twin fits together.",
     ),
     "Flowcharts": dict(
         controls=[], kpis=[], charts=[],
-        note="Logic flowcharts of every block: overview, pump, membrane, valve, calibration, full system and comparison.",
+        note="Calculation flowchart of every block.",
     ),
 }
 
@@ -139,35 +132,98 @@ OPERATING_CONTROLS = ["frequency", "outlet_pressure", "feed_pressure",
 WHATIF_CONTROLS: list[str] = []
 
 
-def _pick_sim() -> None:
-    """A simulation block was clicked: clear the documentation group."""
-    if st.session_state.get("mode_sim"):
-        st.session_state["mode_doc"] = None
-    elif not st.session_state.get("mode_doc"):
-        st.session_state["mode_sim"] = "Full system"   # clicking the active one again
+# Navigation: (group, [modes]); labels shown in the sidebar
+NAV = [
+    ("Model", ["Full system", "Pump only", "Membrane only", "Valve only"]),
+    ("Plant data", [EXPERIMENTS_MODE, LIVE_MODE]),
+    ("Documentation", ["Architecture", "Flowcharts"]),
+]
+NAV_LABEL = {
+    "Full system": "Full system", "Pump only": "Pump", "Membrane only": "Membrane",
+    "Valve only": "Valve", EXPERIMENTS_MODE: "Simulation vs experiments",
+    LIVE_MODE: "Live reading", "Architecture": "Architecture", "Flowcharts": "Flowcharts",
+}
+TEAM = ["Ali Saeed Alzahrani", "Abdulrahman Ahmed Alsharif", "Mohnd Ali Alsaadi",
+        "Anas Alhazmi"]
+SUPERVISOR = "Prof. Dr. Mohamed Rady"
+LOGO = "assets/kau_logo.png"
+
+SIDEBAR_CSS = """
+<style>
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {padding-top: 0;}
+section[data-testid="stSidebar"] .stButton { margin-bottom: -0.55rem; }
+section[data-testid="stSidebar"] .stButton button {
+    justify-content: flex-start; border: none; box-shadow: none;
+    padding: 0.28rem 0.7rem; min-height: 2.1rem; border-radius: 6px;
+}
+section[data-testid="stSidebar"] .stButton button > div { justify-content: flex-start; width: 100%; }
+section[data-testid="stSidebar"] .stButton button p { font-size: 0.93rem; text-align: left; width: 100%; }
+section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] { height: 1.2rem; min-height: 0; padding: 0.4rem 1rem 0; }
+section[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] { background: transparent; }
+section[data-testid="stSidebar"] [data-testid="stBaseButton-secondary"]:hover {
+    background: rgba(40, 90, 122, 0.10); color: #201E1A; }
+.sb-group { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
+    color: #6B6558; margin: 1.0rem 0 0.35rem 0.1rem; }
+.sb-title { text-align: center; line-height: 1.25; margin: 0.2rem 0 0.2rem; }
+.sb-title b { font-size: 1.08rem; }
+.sb-title span { font-size: 0.8rem; color: #6B6558; }
+.sb-team { font-size: 0.8rem; line-height: 1.5; color: #45413A; }
+.sb-team b { font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: #6B6558; }
+</style>
+"""
 
 
-def _pick_doc() -> None:
-    """A documentation page was clicked: clear the simulation group."""
-    if st.session_state.get("mode_doc"):
-        st.session_state["mode_sim"] = None
-    else:
-        st.session_state["mode_sim"] = "Full system"   # clicking the active one again
+def _group(title: str) -> None:
+    st.sidebar.markdown(f'<div class="sb-group">{title}</div>', unsafe_allow_html=True)
+
+
+def _go(mode: str) -> None:
+    st.session_state["mode"] = mode
+
+
+def _brand() -> None:
+    sb = st.sidebar
+    sb.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
+    import os
+    if os.path.exists(LOGO):
+        _, mid, _ = sb.columns([1, 1.3, 1])
+        mid.image(LOGO, width="stretch")
+    sb.markdown('<div class="sb-title"><b>SWRO Digital Twin</b><br/>'
+                '<span>Rabigh pilot plant · King Abdulaziz University</span></div>',
+                unsafe_allow_html=True)
+
+
+def _nav() -> str:
+    mode = st.session_state.setdefault("mode", "Full system")
+    if mode not in MODES:
+        mode = st.session_state["mode"] = "Full system"
+    for group, items in NAV:
+        _group(group)
+        for m in items:
+            st.sidebar.button(NAV_LABEL[m], key=f"nav_{m}", on_click=_go, args=(m,),
+                              type="primary" if m == mode else "secondary",
+                              width="stretch")
+    return st.session_state["mode"]
+
+
+def _team() -> None:
+    st.sidebar.divider()
+    names = "<br/>".join(TEAM)
+    st.sidebar.markdown(f'<div class="sb-team"><b>Team</b><br/>{names}<br/><br/>'
+                        f'<b>Supervisor</b><br/>{SUPERVISOR}</div>', unsafe_allow_html=True)
 
 
 def sidebar() -> tuple[str, dict, dict]:
-    st.sidebar.header("Controls")
-    if "mode_sim" not in st.session_state and "mode_doc" not in st.session_state:
-        st.session_state["mode_sim"] = "Full system"
-    sim = st.sidebar.segmented_control("Simulation mode", options=SIM_MODES,
-                                       key="mode_sim", on_change=_pick_sim)
-    st.sidebar.markdown('<div style="height:1.4rem"></div>', unsafe_allow_html=True)
-    doc = st.sidebar.segmented_control("Documentation", options=DOC_MODES,
-                                       key="mode_doc", on_change=_pick_doc)
-    mode = sim or doc or "Full system"
+    _brand()
+    mode = _nav()
     st.sidebar.caption(MODES[mode]["note"])
+    mode_, controls, feed = _controls(mode)
+    _team()
+    return mode_, controls, feed
 
-    if mode in DOC_MODES:
+
+def _controls(mode: str) -> tuple[str, dict, dict]:
+    if mode in DOC_MODES or mode == LIVE_MODE:
         return mode, {}, {}
     if mode == EXPERIMENTS_MODE:
         import calib_ui
@@ -185,8 +241,7 @@ def sidebar() -> tuple[str, dict, dict]:
     wi_keys = [k for k in keys if k in WHATIF_CONTROLS]
 
     if op_keys:
-        st.sidebar.divider()
-        st.sidebar.markdown("**Operating point**")
+        _group("Operating point")
         for key in op_keys:
             controls[key] = _slider(key)
             if key == "frequency":
@@ -195,8 +250,7 @@ def sidebar() -> tuple[str, dict, dict]:
                                    f"(rated max {_pump.v('rated_rpm'):.0f})")
 
     if wi_keys:
-        st.sidebar.divider()
-        st.sidebar.markdown("**Condition — what-if**")
+        _group("Condition — what-if")
         for key in wi_keys:
             controls[key] = _slider(key)
         st.sidebar.caption("100% is a healthy pump; lower it to simulate wear "
@@ -206,16 +260,16 @@ def sidebar() -> tuple[str, dict, dict]:
     # where they are actually used. (The pump's suction lives with the pump.)
     feed = {}
     if mode in ("Membrane only", "Full system"):
-        st.sidebar.divider()
-        st.sidebar.markdown("**Feed conditions**")
+        _group("Feed conditions")
         # defaults = medians of the plant's own runs (13 runs, two campaigns)
         feed = dict(
             tds=st.sidebar.number_input("Feed TDS (mg/L)", value=37250, step=250),
             temperature=st.sidebar.number_input("Feed temperature (°C)", value=29.0, step=0.5),
-            feed_flow=st.sidebar.number_input("Feed flow (m³/h)", value=14.1, step=0.1),
         )
-        st.sidebar.caption("Defaults are the medians of the plant's own runs; replace them "
-                           "with your on-site readings.")
+        if mode == "Membrane only":
+            feed["feed_flow"] = st.sidebar.number_input("Feed flow (m³/h)", value=14.1, step=0.1)
+        else:
+            feed["feed_flow"] = 14.1
     if mode == "Full system":
         import calib_ui
         calib_ui.sidebar_controls()
@@ -267,14 +321,13 @@ def charts_section(mode: str, result) -> None:
 def main() -> None:
     st.set_page_config(
         page_title="SWRO Digital Twin — Rabigh Pilot",
-        page_icon="💧",
+        page_icon=LOGO,
         layout="wide",
     )
 
     st.title("SWRO Digital Twin — Rabigh Pilot Plant")
-    st.caption("Phase 1 · steady-state model of the pilot single-element "
-               "seawater RO skid · King Abdulaziz University — Water Research "
-               "Center, Rabigh.")
+    st.caption("Steady-state model of the single-element seawater RO pilot plant · "
+               "King Abdulaziz University, Rabigh · Water Research Center")
 
     # Plant calibration (pump leakage, membrane salt transport): fitted to the loaded
     # workbook at the chosen share, else the stored default. The workbook and the
@@ -292,6 +345,10 @@ def main() -> None:
     if mode == "Flowcharts":
         import flowcharts_page
         flowcharts_page.render()
+        return
+    if mode == LIVE_MODE:
+        import live_page
+        live_page.render()
         return
 
     # Whole-plant schematic, with the current block highlighted.

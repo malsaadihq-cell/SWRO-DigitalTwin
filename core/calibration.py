@@ -1,9 +1,8 @@
-"""Plant calibration — three physical parameters fitted to the plant's own runs.
+"""Plant calibration — four physical parameters fitted to the plant's own runs.
 
 The pump and membrane laws come from the manufacturer and from IWA 2021.
-Three quantities are specific to THIS pump and THIS element and are not in
-any data sheet, so they are fitted to measurements, then checked on runs
-that were not used in the fit:
+Four quantities are specific to THIS pump and THIS element, so they are
+fitted to measurements, then checked on runs that were not used in the fit:
 
     1. Pump internal leakage coefficient c  [m³/h per bar]
            Q = D·n − c·p                      (D·n = geometric flow, p = outlet pressure)
@@ -16,6 +15,11 @@ that were not used in the fit:
        carried with the water (convection), which keeps Cp from falling to
        zero at high flux. Fit: linear least squares of Cp/Cfc on 1.03^(T−25)/J.
 
+    4. Pump power factor k                    [—]   (Danfoss power equation)
+           P = 16.7·Q·p / k                   (data sheet: k = 475)
+       Fit:  k = Σ x_i² / Σ x_i·P_i,  x_i = 16.7·Qf_i·p_i   (least squares through
+       the origin of P on x, with the measured Qf, p and power of each run)
+
 Which runs are used
 -------------------
 1. Automatic rejection. A run is rejected if its measurements fail either
@@ -27,7 +31,7 @@ Which runs are used
 
    Share 0 = calibration OFF: the data-sheet values are used (c = 0, i.e. the
    pump delivers its geometric flow D·n; σ = 1 and the catalogue Ks25, i.e.
-   pure IWA 2021 Step 6), and every accepted run is a test run. This shows
+   pure IWA 2021 Step 6; k = 475, the Danfoss calc-factor), and every accepted run is a test run. This shows
    what the calibration adds.
 
 2. Split of the accepted runs. A share s of the accepted runs (user slider,
@@ -50,6 +54,7 @@ NORMAL_HZ = 60.0          # plant's normal VFD frequency; other frequencies are 
 MIN_NDP = 10.0            # bar, check b
 DEFAULT_SHARE = 0.60      # share of accepted runs used for calibration
 AREA = 40.9               # m², SWC4 MAX active area (spec sheet) — same as core.membrane
+CALC_FACTOR = 475.0       # Danfoss calc-factor, APP 11/1500 (manual p. 26) — data-sheet k
 
 
 @dataclass
@@ -67,6 +72,7 @@ class RunFit:
     cfc: float = 0.0          # mg/L
     cp: float = 0.0           # measured permeate TDS, mg/L
     ndp_meas: float = 0.0     # bar
+    power: float = 0.0        # measured shaft power, kW
 
 
 @dataclass
@@ -75,6 +81,7 @@ class Calibration:
     sigma: float              # σ, —
     ks25: float               # Ks at 25 °C, L/m²·h
     source: str
+    calc_factor: float = CALC_FACTOR   # k in P = 16.7·Q·p/k
     share: float = DEFAULT_SHARE
     calibration_runs: list[int] = field(default_factory=list)
     test_runs: list[int] = field(default_factory=list)
@@ -94,7 +101,7 @@ class Calibration:
 # Used until a workbook is loaded on the experiments page; tests/test_calibration.py
 # checks that these numbers are what fit() returns for that workbook.
 DEFAULT = Calibration(
-    leak_coeff=0.010098, sigma=0.99646, ks25=0.09618,
+    leak_coeff=0.010098, sigma=0.99646, ks25=0.09618, calc_factor=513.45,
     source="experiments_Data_1-13.xlsx — 5 of 8 accepted runs (Exp 1, 4, 5, 6, 9; 60 Hz)",
     calibration_runs=[1, 4, 5, 6, 9], test_runs=[11, 12, 13],
 )
@@ -132,7 +139,7 @@ def _measured(e) -> dict | None:
     return dict(
         pressure=g("feed_pressure"), q_geo=q_geo, q_feed=qf, leak=q_geo - qf,
         flux=g("permeate_flow") * 1000.0 / AREA, cfc=cfc, cp=g("permeate_tds"),
-        temp=g("feed_temp"),
+        temp=g("feed_temp"), power=g("power") or 0.0,
         ndp_meas=(g("feed_pressure") + g("brine_pressure")) / 2.0 - dpi,
     )
 
@@ -182,14 +189,15 @@ def split(accepted: list[tuple[int, float, float]], share: float) -> tuple[list[
     return cal, test
 
 
-OFF_SOURCE = "calibration off — data-sheet values (c = 0, σ = 1, catalogue Ks25)"
+OFF_SOURCE = "calibration off — data-sheet values (c = 0, σ = 1, catalogue Ks25, k = 475)"
 
 
 def off(test_runs: list[int] | None = None, excluded: dict | None = None,
         runs: list | None = None) -> Calibration:
     """No calibration: data-sheet values only (Danfoss geometric flow, IWA 2021 Step 6)."""
     from core import membrane
-    return Calibration(leak_coeff=0.0, sigma=1.0, ks25=membrane.KS25, share=0.0,
+    return Calibration(leak_coeff=0.0, sigma=1.0, ks25=membrane.KS25,
+                       calc_factor=CALC_FACTOR, share=0.0,
                        source=OFF_SOURCE, calibration_runs=[],
                        test_runs=list(test_runs if test_runs is not None
                                       else DEFAULT.calibration_runs + DEFAULT.test_runs),
@@ -197,7 +205,7 @@ def off(test_runs: list[int] | None = None, excluded: dict | None = None,
 
 
 def fit(workbook, share: float = DEFAULT_SHARE) -> Calibration:
-    """Reject bad runs, split the rest by `share`, fit c, σ and Ks,25 on the calibration runs.
+    """Reject bad runs, split the rest by `share`, fit c, σ, Ks,25 and k on the calibration runs.
     share ≤ 0 → calibration off (data-sheet values, every accepted run is a test run)."""
     excl, rows, accepted, freq = {}, {}, [], {}
     for e in workbook.experiments:
@@ -250,16 +258,24 @@ def fit(workbook, share: float = DEFAULT_SHARE) -> Calibration:
     b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
     a = my - b * mx
 
+    # 4. power factor, least squares through the origin of P on 16.7·Qf·p
+    pw = [n for n in cal if rows[n]["power"] > 0]
+    if pw:
+        xp = {n: 16.7 * rows[n]["q_feed"] * rows[n]["pressure"] for n in pw}
+        kf = sum(xp[n] ** 2 for n in pw) / sum(xp[n] * rows[n]["power"] for n in pw)
+    else:
+        kf = CALC_FACTOR
+
     nums = ", ".join(str(n) for n in cal)
     return Calibration(
-        leak_coeff=c, sigma=1.0 - a, ks25=b, share=share,
+        leak_coeff=c, sigma=1.0 - a, ks25=b, calc_factor=kf, share=share,
         source=f"loaded workbook — {len(cal)} of {len(accepted)} accepted runs (Exp {nums})",
         calibration_runs=cal, test_runs=test, excluded=excl, runs=runs,
     )
 
 
 def worked(cal: Calibration | None = None) -> dict:
-    """LaTeX of the three fitted values, for the pages."""
+    """LaTeX of the four fitted values, for the pages."""
     c = cal or current()
     return {
         "leak": (rf"c = \frac{{\sum p_i\,(D n_i - Q_{{f,i}})}}{{\sum p_i^2}}"
@@ -267,4 +283,6 @@ def worked(cal: Calibration | None = None) -> dict:
         "salt": (rf"\frac{{C_p}}{{C_{{fc}}}} = (1-\sigma) + K_{{s,25}}\,\frac{{1.03^{{T-25}}}}{{J}}"
                  rf"\ \Rightarrow\ \sigma = {c.sigma:.5f},\ K_{{s,25}} = {c.ks25:.4f}"
                  rf"\ \mathrm{{L/m^2 h}}"),
+        "power": (rf"k = \frac{{\sum x_i^2}}{{\sum x_i P_i}},\ x_i = 16.7\,Q_{{f,i}}\,p_i"
+                  rf"\ \Rightarrow\ k = {c.calc_factor:.1f}"),
     }

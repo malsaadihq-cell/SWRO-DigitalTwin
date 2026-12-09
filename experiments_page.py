@@ -20,7 +20,7 @@ measured resistance K = P_brine / Q_brine² (the hand-wheel position is never
 recorded), so the brine pressure is an input in disguise and its comparison
 row is labelled as such.
 
-Three plant parameters (pump leakage c, salt reflection σ, plant Ks) are
+Four plant parameters (pump leakage c, salt reflection σ, plant Ks, power factor k) are
 fitted to a share of the accepted runs (core/calibration.py, slider in
 calib_ui) and checked on the rest; the page shows which runs are which.
 """
@@ -227,7 +227,7 @@ def _comparison(sim: dict, lab: dict) -> None:
 def _equations(r, mr, vr) -> dict:
     sw, s5, s6 = r.worked, mr.step_worked.get("step5", {}), mr.step_worked.get("step6", {})
     P = r.operating_pressure
-    cf = pump.v("calc_factor")
+    cf = round(C.current().calc_factor, 1)
     power_tex = (rf"P_{{shaft}} = \frac{{16.7\,Q_f\,P}}{{{cf:g}}} = "
                  rf"\frac{{16.7\times {r.feed_flow:.2f}\times {P:.2f}}}{{{cf:g}}}"
                  rf" = {r.power:.2f}\ \mathrm{{kW}}")
@@ -269,7 +269,7 @@ def _equations(r, mr, vr) -> dict:
                       pick(s5, "cc")),
         "rejection": ("IWA 2021 Step 6.", pick(s6, "cp_flux", "rej")),
         "power": ("Danfoss absorbed-power equation at the solved pressure "
-                  "(calc-factor includes pump efficiency).", [power_tex]),
+                  "with the calibrated power factor k.", [power_tex]),
         "sec": ("Shaft power per m³ of permeate.", pick(sw, "sec")),
         "beta": ("IWA 2021 Step 5 — concentration-polarisation factor.", pick(s5, "qc", "beta")),
     }
@@ -341,7 +341,7 @@ def _limitations() -> None:
         "so the brine-pressure row is not an independent test, and the feed-pressure "
         "prediction leans on it. A true test of the valve law needs K from one run used to "
         "predict another at a different frequency with the hand-wheel untouched.\n"
-        "- **Calibration on few runs.** At the default share c, σ and Ks are fitted to "
+        "- **Calibration on few runs.** At the default share c, σ, Ks and k are fitted to "
         "five 60 Hz runs and checked on three 55 Hz runs, all with one element and one feed water. More runs, "
         "and runs at other conditions, are what make the check stronger.\n"
         "- **Pump above its rated speed.** The plant runs at 60 Hz (≈ 1780 rpm; 55 Hz "
@@ -351,9 +351,7 @@ def _limitations() -> None:
         "measured value varies from run to run (3.5–8.6 bar), which shifts the predicted "
         "pressure.\n"
         "- **Plant salt permeability.** The calibrated Ks is ≈ 1.7 × the catalogue value "
-        "(spec sheet: ±15 % between elements) — a real property of this element at these "
-        "early hours of operation, or a seal or conductivity issue; to be rechecked with "
-        "later runs. Kw is the catalogue value.\n"
+        "(spec sheet: ±15 % between elements). Kw is the catalogue value.\n"
         "- **Salinity from conductivity.** TDS = EC × k with fixed k (0.66 feed and brine, "
         "0.50 permeate); errors in k pass straight into the osmotic pressure and the "
         "permeate TDS.\n"
@@ -393,13 +391,14 @@ ROLE_TEXT = U.ROLE_TEXT
 
 def _cal_key() -> tuple:
     c = C.current()
-    return (c.leak_coeff, c.sigma, c.ks25)
+    return (c.leak_coeff, c.sigma, c.ks25, c.calc_factor)
 
 
 def _calibration() -> None:
-    st.caption("Three quantities belong to this pump and this element and are in no data "
-               "sheet. Runs whose measurements fail a physical check are rejected; a share "
-               "of the accepted runs fits the three values and the rest test them.")
+    st.caption("Four quantities belong to this pump and this element: pump leakage, the two "
+               "salt-transport constants and the pump power factor. Runs whose measurements "
+               "fail a physical check are rejected; a share of the accepted runs fits the four "
+               "values and the rest test them.")
     st.caption("Calibration share: slider in the sidebar (**Plant calibration**).")
     U.status()
     U.source_caption()
@@ -419,9 +418,6 @@ def _calibration() -> None:
     U.accuracy_table(res)
     with st.expander("Every run — role and error"):
         U.run_table(res)
-    st.caption("Shaft power and SEC are not calibrated: the workbook power is hand-calculated "
-               "for Exp 1–5, calibrated against the site reading for Exp 6–9 and read from the "
-               "VFD for Exp 10–13.")
 
 
 # ---------------------------------------------------------------------------

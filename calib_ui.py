@@ -9,7 +9,7 @@ workbook is loaded the pages show the stored results (core/validation_stored.py)
     sidebar_controls()   sidebar: workbook upload + calibration share slider
     workbook_input(key)  in-page uploader (experiments page, step 1)
     results()            model vs lab for every run (loaded workbook, else stored)
-    cards(cal)           the three fitted values
+    cards(cal)           the four fitted values
     split_line(cal)      "5 calibration · 3 test · 5 rejected"
     accuracy_table(res)  mean |error| per output, calibration vs test runs
     run_table(res)       every run: role, reason, error per output
@@ -105,7 +105,7 @@ def source_caption() -> None:
     if not cal_on():
         st.caption("Calibration is **off**: the model uses the data-sheet values only — pump "
                    "leakage c = 0 (the pump gives its geometric flow D·n), σ = 1 and the "
-                   "catalogue Ks25 (pure IWA 2021 Step 6). Every accepted run is a test run. "
+                   "catalogue Ks25 (pure IWA 2021 Step 6), power factor k = 475 (Danfoss). Every accepted run is a test run. "
                    "Switch it on in the sidebar to see what the calibration adds.")
         if not loaded():
             st.caption("Stored results: Exp 1–13 workbook.")
@@ -121,8 +121,7 @@ def source_caption() -> None:
 def sidebar_controls(key: str = "side", uploader: bool = True) -> None:
     """Workbook upload and share slider, in the sidebar (no uploader where the page has one)."""
     sb = st.sidebar
-    sb.divider()
-    sb.markdown("**Plant calibration**")
+    sb.markdown('<div class="sb-group">Plant calibration</div>', unsafe_allow_html=True)
     d = data()
     if d:
         wb = _parse(d)
@@ -156,7 +155,7 @@ def sidebar_controls(key: str = "side", uploader: bool = True) -> None:
         st.session_state["cal_on_v"] = st.session_state[t]
 
     sb.toggle("Calibration on", key=t, on_change=_sync_on,
-              help="Off: data-sheet values only (c = 0, σ = 1, catalogue Ks25), to see "
+              help="Off: data-sheet values only (c = 0, σ = 1, catalogue Ks25, k = 475), to see "
                    "what the calibration adds. Works with or without the workbook.")
     k = f"{key}_share"
     if k not in st.session_state:
@@ -261,7 +260,7 @@ def status() -> None:
 
 
 def cards(cal: C.Calibration) -> None:
-    a, b, c = st.columns(3)
+    a, b, c, d = st.columns(4)
     a.metric("Pump leakage c (m³/h per bar)", f"{cal.leak_coeff:.4f}",
              help="Q = D·n − c·p. Leakage at 60 bar = "
                   f"{cal.leak_coeff * 60:.2f} m³/h.")
@@ -270,6 +269,8 @@ def cards(cal: C.Calibration) -> None:
     c.metric("Plant Ks,25 (L/m²·h)" if cal_on() else "Catalogue Ks,25 (L/m²·h)",
              f"{cal.ks25:.4f}",
              help=f"Catalogue Ks,25 = {membrane.KS25:.4f} L/m²·h.")
+    d.metric("Pump power factor k (–)", f"{cal.calc_factor:.1f}",
+             help="P = 16.7·Q·p / k. Danfoss data sheet: k = 475.")
 
 
 def checks_text() -> str:
@@ -280,7 +281,7 @@ def checks_text() -> str:
 
 def fit_explainer(cal: C.Calibration) -> None:
     w = C.worked(cal)
-    with st.expander("How the runs are chosen and the three values fitted"):
+    with st.expander("How the runs are chosen and the four values fitted"):
         st.markdown(f"**1. Rejection.** {checks_text()}")
         st.markdown("**2. Split.** k = round(share × accepted runs), at least 2, at most "
                     "N − 1. 60 Hz runs (normal operation) are taken first, so the test runs "
@@ -292,6 +293,9 @@ def fit_explainer(cal: C.Calibration) -> None:
         st.latex(w["leak"])
         st.markdown("Salt transport: linear least squares of Cp/Cfc on 1.03^(T−25)/J:")
         st.latex(w["salt"])
+        st.markdown("Power factor: least squares through the origin of the measured power "
+                    "on 16.7·Qf·p:")
+        st.latex(w["power"])
 
 
 def accuracy_table(res: list[V.RunResult]) -> None:

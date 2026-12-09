@@ -27,8 +27,8 @@ OUTPUTS = [
     ("power", "Shaft power", "kW"),
     ("sec", "Specific energy", "kWh/m³"),
 ]
-# not calibrated: shown, but flagged
-NOT_CALIBRATED = {"power", "sec"}
+# outputs not covered by the calibration (none: c, σ, Ks25 and k cover them all)
+NOT_CALIBRATED: set[str] = set()
 
 
 def _ok(x) -> bool:

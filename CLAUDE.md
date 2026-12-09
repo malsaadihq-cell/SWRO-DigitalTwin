@@ -88,3 +88,12 @@ single-element solution-diffusion laws apply.
   formulation from IWA 2021 — our plant is one element
 - Fit model parameters to the same experiments used to judge the model
 - Add new dependencies without updating `requirements.txt`
+
+## Pump power factor (calibrated)
+- P = 16.7·Q·p/k; k calibrated (calibration.calc_factor, least squares through the
+  origin of measured power on 16.7·Qf·p); data sheet k = 475 (Calibration OFF).
+
+## App shell
+- Sidebar: KAU logo (assets/kau_logo.png), navigation buttons (Model / Plant data /
+  Documentation), page controls, plant calibration, team names.
+- live_page.py: "Live reading" block (placeholder; details to come).

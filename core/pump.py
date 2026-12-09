@@ -94,8 +94,8 @@ CHARACTERISTICS: dict[str, Spec] = {
         "Manufacturer shaft power at the power-table point (11.4 m³/h, 60 bar)", P24 + "; " + P26),
     "calc_factor": Spec(
         475.0, "—",
-        "Constant in the Danfoss power equation; bundles pump efficiency, "
-        "specific to this pump variant", P26),
+        "Constant in the Danfoss power equation (data sheet); bundles pump efficiency. "
+        "The model uses the calibrated k", P26),
     "hz_to_rpm": Spec(
         30.0, "rpm/Hz",
         "Synchronous speed per Hz of the 4-pole, direct-coupled motor "
@@ -160,10 +160,11 @@ def shaft_power(flow_m3h: float, outlet_bar: float) -> float:
 
         P [kW] = 16.7 × Q [m³/h] × p_out [bar] / calc_factor
 
-    calc_factor = 475 for APP 11/1500 bundles the pump efficiency.
-    (Checks out: 16.7 × 11.4 × 60 / 475 = 24 kW, the p. 26 power-table point.)
+    k bundles the pump efficiency. Data sheet: k = 475 for APP 11/1500
+    (16.7 × 11.4 × 60 / 475 = 24 kW, the p. 26 power-table point). The model
+    uses k calibrated on the plant runs (core/calibration.py).
     """
-    return 16.7 * flow_m3h * outlet_bar / v("calc_factor")
+    return 16.7 * flow_m3h * outlet_bar / calibration.current().calc_factor
 
 
 # ---------------------------------------------------------------------
@@ -216,7 +217,8 @@ def simulate(frequency_hz: float, outlet_pressure: float,
     worked = flow_worked(frequency_hz, outlet_pressure)
     worked.update({
         "power": (rf"P = \frac{{16.7\,Q\,p_{{out}}}}{{k}}"
-                  rf" = \frac{{16.7 \times {flow:.2f} \times {outlet_pressure:.1f}}}{{475}}"
+                  rf" = \frac{{16.7 \times {flow:.2f} \times {outlet_pressure:.1f}}}"
+                  rf"{{{calibration.current().calc_factor:.1f}}}"
                   rf" = {power:.2f}\ \mathrm{{kW}}"),
         "sec": (rf"e = \frac{{P}}{{Q}} = \frac{{{power:.2f}}}{{{flow:.2f}}}"
                 rf" = {sec:.2f}\ \mathrm{{kWh/m^3}}"),
@@ -311,16 +313,16 @@ def interpret(r: PumpResult, measured: dict | None = None) -> list[tuple[str, st
         gap = (pm - ref_p) / ref_p * 100.0 if ref_p else 0.0
         if abs(gap) <= POWER_TOL:
             msgs.append(("ok",
-                f"Measured power ({pm:.2f} kW) matches the Danfoss reference within "
+                f"Measured power ({pm:.2f} kW) matches the calibrated model within "
                 f"{gap:+.1f}% for this flow and pressure."))
         elif gap > 0:
             msgs.append(("warn",
-                f"Measured power is {gap:.1f}% ABOVE the reference for this flow and "
+                f"Measured power is {gap:.1f}% ABOVE the calibrated model for this flow and "
                 f"pressure → extra losses (friction, bearing or seal wear) or a higher "
                 f"actual pressure than assumed."))
         else:
             msgs.append(("info",
-                f"Measured power is {abs(gap):.1f}% below the reference — a lighter load "
+                f"Measured power is {abs(gap):.1f}% below the calibrated model — a lighter load "
                 f"than modelled, or a power-reading issue worth checking."))
 
     return msgs

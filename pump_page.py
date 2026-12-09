@@ -33,10 +33,11 @@ def _kpi_row(r: pump.PumpResult) -> None:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Feed flow (m³/h)", f"{r.flow:.2f}",
               help="Delivered flow: geometric flow D·n (137 cm³/rev, Danfoss p. 24) less "
-                   "the internal leakage c·p, with c calibrated on the plant's 60 Hz runs.")
+                   "the internal leakage c·p, with c calibrated on the plant runs.")
     c2.metric("Shaft power (kW)", f"{r.shaft_power:.2f}",
-              help="Absorbed power. Equation: P = 16.7 × Q × p_out / 475 "
-                   "(Danfoss manual, p. 26).")
+              help="Absorbed power. Equation: P = 16.7 × Q × p_out / k (Danfoss manual, "
+                   f"p. 26), k = {calibration.current().calc_factor:.1f} calibrated "
+                   "(data sheet 475).")
     c3.metric("Shaft speed (rpm)", f"{r.rpm:.0f}",
               help="n = 29.6 × Hz: 4-pole motor (30 × Hz) with the slip of the Danfoss "
                    "power-table point (1480/1500, p. 26).")
@@ -61,9 +62,9 @@ def _equations_and_sources(r: pump.PumpResult) -> None:
             st.latex(r.worked["sec"])
             st.caption(
                 "Flow = geometric flow (137 cm³/rev, p. 24) less a leakage proportional to "
-                "pressure; the coefficient c is calibrated on the plant's 60 Hz runs "
-                f"({calibration.current().source}). Power equation and the calc-factor "
-                "475 from p. 26. Speed from the 4-pole motor (30 × Hz) and the slip of the "
+                "pressure; c and the power factor k are calibrated on the plant runs "
+                f"({calibration.current().source}). Power equation from p. 26 (data-sheet "
+                f"k = 475; calibrated k = {calibration.current().calc_factor:.1f}). Speed from the 4-pole motor (30 × Hz) and the slip of the "
                 "p. 26 power-table point. The exact page for every value is in the table."
             )
         with right:
@@ -75,6 +76,12 @@ def _equations_and_sources(r: pump.PumpResult) -> None:
                                f"At 60 bar the pump loses {cal.leak_coeff * 60:.2f} m³/h. Least-squares "
                                "slope through the origin of (D·n − measured Qf) against pressure"),
                 "Value": f"{cal.leak_coeff:.4f}", "Unit": "m³/h per bar",
+                "Source": "Calibrated — " + cal.source,
+            }, {
+                "Parameter": "power factor k",
+                "What it is": ("k in P = 16.7·Q·p/k (bundles pump efficiency). Least-squares fit "
+                               "through the origin of the measured power on 16.7·Qf·p"),
+                "Value": f"{cal.calc_factor:.1f}", "Unit": "—",
                 "Source": "Calibrated — " + cal.source,
             }] + [
                 {"Parameter": k.replace("_", " "), "What it is": s.what,
@@ -206,9 +213,8 @@ def _chart_limits():
             "Danfoss data, in the shaded zone; the leakage c is calibrated at these speeds.\n"
             "- **Speed is not measured.** rpm = 29.6 × Hz uses the slip of the Danfoss rated "
             "point; the plant motor's real slip may differ.\n"
-            "- **Power is shaft power from the Danfoss equation** (efficiency inside the "
-            "475 calc-factor). A plant power meter usually reads electrical input, which "
-            "also includes motor and VFD losses, so the two are not the same quantity."
+            "- **Power** follows the Danfoss equation with the power factor k calibrated on "
+            "the plant runs (data sheet: k = 475)."
         )
 
 
@@ -228,12 +234,12 @@ def _assumptions():
             "- **Steady state** — one settled operating point, no startup or transients.\n"
             "- **Positive-displacement** — flow is the geometric flow D·n less an internal "
             "leakage proportional to the outlet pressure, c·p.\n"
-            "- **Efficiency** is bundled inside the manufacturer calc-factor (475); it "
-            "is not modelled separately.\n"
+            "- **Efficiency** is bundled inside the power factor k (calibrated; data sheet "
+            "475); it is not modelled separately.\n"
             "- **Manufacturer reference is valid only within the Danfoss range** — "
             "700–1500 rpm and 30–70 bar. The shaded bands mark the outside.\n"
-            "- **Calibrated to this pump.** c is fitted to the plant's 60 Hz runs and "
-            "checked on the 55 Hz runs (experiments page)."
+            "- **Calibrated to this pump.** c and k are fitted to a share of the plant runs "
+            "and checked on the rest (comparison page)."
         )
 
 

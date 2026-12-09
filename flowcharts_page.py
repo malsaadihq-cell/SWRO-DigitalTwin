@@ -30,7 +30,7 @@ PUMP = r"""flowchart TD
     b["geometric flow D·n = 137 cm³/rev × n (Danfoss p. 24)<br/>leakage = c · p (c from the calibration)<br/>Q = D·n − c·p"]
   end
   subgraph E["3 · Power and energy"]
-    e["shaft power = 16.7 × Q × p / 475<br/>specific energy = power / Q"]
+    e["shaft power = 16.7 × Q × p / k<br/>(k calibrated; data sheet 475)<br/>specific energy = power / Q"]
   end
   subgraph F["4 · Envelope check (Danfoss p. 24)"]
     f{"speed 700–1500 rpm?<br/>outlet 30–70 bar?<br/>suction ≥ 2 bar?"}
@@ -141,7 +141,7 @@ COMPARISON = r"""flowchart TD
   subgraph K["3 · Plant calibration and validation (page step 2)"]
     k1["run checks (measurements only):<br/>Qf ≤ D·n and (Pf + Pb)/2 − Δπ ≥ 10 bar"]
     k2["share slider: k = round(s · N) accepted runs → calibration<br/>(60 Hz first, spread over pressure); the rest → test"]
-    k3["fit on calibration runs:<br/>c — pump leakage<br/>σ, Ks25 — salt transport"]
+    k3["fit on calibration runs:<br/>c — pump leakage<br/>σ, Ks25 — salt transport<br/>k — pump power factor"]
     k4["validation: solve every run,<br/>model vs lab charts and accuracy<br/>(calibration vs test runs)"]
     k1 --> k2
     k2 --> k3
@@ -222,7 +222,7 @@ OVERVIEW = r"""flowchart LR
 CALIBRATION = r"""flowchart TD
   IN["Lab workbook — every run<br/>(after reading and unit conversions)"]
   subgraph A["1 · Measured quantities per run — no model"]
-    a["Qf = Qp + Qb,   R = Qp / Qf,   J = Qp · 1000 / A<br/>Cc = Cf · (1 − R(1−SR)) / (1 − R),   Cfc = (Cf + Cc) / 2<br/>Δπ = 0.99 · (π_f + π_c) / 2<br/>D·n = 137 cm³/rev × 29.6·f × 60 / 10⁶"]
+    a["Qf = Qp + Qb,   R = Qp / Qf,   J = Qp · 1000 / A<br/>Cc = Cf · (1 − R(1−SR)) / (1 − R),   Cfc = (Cf + Cc) / 2<br/>Δπ = 0.99 · (π_f + π_c) / 2<br/>D·n = 137 cm³/rev × 29.6·f × 60 / 10⁶<br/>measured shaft power P"]
   end
   subgraph B["2 · Run checks"]
     b1{"Qf ≤ D·n ?"}
@@ -244,8 +244,11 @@ CALIBRATION = r"""flowchart TD
   subgraph F2["5 · Salt transport"]
     f2["y_i = Cp_i / Cfc_i,   x_i = 1.03^(T_i − 25) / J_i<br/>straight-line fit  y = a + b·x<br/>σ = 1 − a,   Ks25 = b"]
   end
+  subgraph F3["6 · Pump power factor"]
+    f3["x_i = 16.7 · Qf_i · p_i<br/>k = Σ x_i² / Σ x_i · P_i<br/>(least squares through the origin)"]
+  end
   D["Keep the stored calibration<br/>(fit of the Exp 1–13 workbook)"]
-  OUT["Calibration<br/>• c (m³/h per bar) → pump<br/>• σ, Ks25 (L/m²·h) → membrane Step 6<br/>• role of every run → full system and comparison"]
+  OUT["Calibration<br/>• c (m³/h per bar), k → pump<br/>• σ, Ks25 (L/m²·h) → membrane Step 6<br/>• role of every run → full system and comparison"]
 
   IN --> a
   a --> b1
@@ -260,8 +263,10 @@ CALIBRATION = r"""flowchart TD
   sp2 --> T
   Cn --> f1
   Cn --> f2
+  Cn --> f3
   f1 --> OUT
   f2 --> OUT
+  f3 --> OUT
   D --> OUT
   class OUT out
   classDef out stroke-width:3px;
@@ -273,7 +278,7 @@ VALIDATION = r"""flowchart TD
     a["f, K = P_brine / Q_brine², feed TDS, feed T"]
   end
   subgraph B["2 · Solve the coupled plant per run"]
-    b["same solve as the Full system block<br/>with the current c, σ, Ks25"]
+    b["same solve as the Full system block<br/>with the current c, σ, Ks25, k"]
   end
   subgraph C["3 · Compare with the lab"]
     c["error = 100 · (model − lab) / |lab|<br/>feed pressure · feed flow · permeate flow<br/>recovery · permeate TDS · power · SEC"]
@@ -310,7 +315,7 @@ SYSTEM = r"""flowchart TD
     r3 -->|yes| r4
     r3 -->|"no: drop the point"| r2
   end
-  CAL["Plant calibration<br/>c · σ · Ks25"]
+  CAL["Plant calibration<br/>c · σ · Ks25 · k"]
   FIX["Fixed, measured<br/>ΔP_gauges = 4.48 bar"]
   subgraph S["Solve the coupled plant — bisection on the operating pressure P (0.1–82.7 bar)"]
     s1["try P"]
@@ -344,21 +349,21 @@ SYSTEM = r"""flowchart TD
   KPI --> LIM
   LIM -->|no| WN
   KPI --> MAP
-  CAL --> VS["Calibration & validation section<br/>share slider · c, σ, Ks25<br/>model vs lab: pressure, permeate flow, TDS"]
+  CAL --> VS["Calibration & validation section<br/>share slider · c, σ, Ks25, k<br/>model vs lab: pressure, permeate flow, TDS"]
   class KPI,MAP,VS out
   classDef out stroke-width:3px;
 """
 
 CHARTS = [
     ("Overview", "How the blocks connect",
-     "Each block is a separate model file. Calibration fits three plant parameters from the "
+     "Each block is a separate model file. Calibration fits four plant parameters from the "
      "workbook; the pump and membrane use them; the full system couples pump, membrane and "
      "valve; the comparison sets the result beside the lab readings.", OVERVIEW, 420),
     ("Block 1 · core/pump.py", "Pump — speed → flow → power",
      "Positive-displacement pump: geometric flow at the motor speed less a leakage "
      "proportional to the outlet pressure (coefficient c from the calibration); power from the "
-     "Danfoss calc-factor. Page charts: flow vs speed (model, with the Danfoss line dashed) "
-     "and power vs pressure at the current speed.", PUMP, 1146),
+     "Danfoss equation with the calibrated power factor k. Page charts: flow vs speed (model, with the Danfoss line dashed) "
+     "and power vs pressure at the current speed.", PUMP, 1170),
     ("Block 2 · core/membrane.py", "Membrane — IWA 2021 design procedure",
      "IWA 2021 steps in report order. Step 3 runs once at import; the live solve is Steps "
      "5 → 6 → 7. Kw is the standard-test value (new element); Step 6 adds the "
@@ -370,21 +375,21 @@ CHARTS = [
      "K. No opening %, Cv curve or cavitation model is assumed. Page charts: back-pressure vs "
      "brine flow at the current K (grey points = Exp 1–13) and back-pressure vs K at the "
      "current brine flow.", VALVE, 1306),
-    ("Block 4 · core/calibration.py", "Calibration — three plant parameters",
+    ("Block 4 · core/calibration.py", "Calibration — four plant parameters",
      "Runs whose measurements fail a physical check are rejected automatically. A share of "
-     "the accepted runs (slider, default 60 %) fits the pump leakage c and the salt "
-     "transport σ, Ks25; the rest are kept for testing. Re-runs when a workbook is loaded or "
-     "the share changes.", CALIBRATION, 2400),
+     "the accepted runs (slider, default 60 %) fits the pump leakage c, the salt "
+     "transport σ, Ks25 and the pump power factor k; the rest are kept for testing. Re-runs when a workbook is loaded or "
+     "the share changes.", CALIBRATION, 2460),
     ("Block 5 · system_page.py + core/system.py + core/modes.py", "Full system — modes, solve, KPIs",
      "The digital twin proper. A mode either takes the operator's frequency and valve "
      "resistance or recommends them; pump, membrane and valve are then solved together for "
      "the one operating pressure that balances them; the page reports the KPIs, the "
      "performance maps and the calibration and validation of the model.", SYSTEM, 3200),
     ("Block 6 · experiments_page.py + core/experiments.py", "Comparison and validation",
-     "Reads the lab workbook as it is, fits the three plant parameters on a share of the accepted runs, "
+     "Reads the lab workbook as it is, fits the four plant parameters on a share of the accepted runs, "
      "drives the coupled plant with one experiment's frequency, valve resistance and feed "
      "conditions, and sets the simulated results beside the lab values. The accuracy table "
-     "separates calibration runs from test runs.", COMPARISON, 4340),
+     "separates calibration runs from test runs.", COMPARISON, 4390),
     ("Block 6, step 2 · core/validation.py", "Validation — model against every run",
      "Part of the comparison page. Solves the coupled plant for every run and draws model "
      "against lab for each output, "
