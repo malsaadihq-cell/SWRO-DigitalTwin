@@ -225,7 +225,7 @@ OVERVIEW = r"""flowchart LR
 """
 
 LIVE = r"""flowchart TD
-  SND["Sender — phone acting as the plant (simulation)<br/>or edge service at the skid (next step)"]
+  SND["Sender — phone acting as the plant (simulation):<br/>calibrated model at the phone settings, 1 % scatter<br/>or edge service at the skid (next step)"]
   subgraph A["1 · Readings, every 1 s, per channel"]
     a["VFD Hz, kW · PT-101, PT-201 · FT-101, FT-201, FT-301<br/>AT-101 EC + T · AT-201 EC · AIT-301 EC"]
   end

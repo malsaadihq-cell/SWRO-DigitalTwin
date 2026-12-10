@@ -328,10 +328,12 @@ def charts_section(mode: str, result) -> None:
 # Page
 # ---------------------------------------------------------------------
 def main() -> None:
+    phone = st.query_params.get("device") == "phone"
     st.set_page_config(
         page_title="SWRO Digital Twin — Rabigh Pilot",
         page_icon=LOGO,
-        layout="wide",
+        layout="centered" if phone else "wide",
+        initial_sidebar_state="collapsed" if phone else "auto",
     )
 
 
@@ -342,7 +344,7 @@ def main() -> None:
     calib_ui.refresh()
 
     # A phone opened with ?device=phone acts as the plant for the Live reading block.
-    if st.query_params.get("device") == "phone":
+    if phone:
         import live_page
         live_page.render_phone(st.query_params.get("ch", ""))
         return

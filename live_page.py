@@ -5,9 +5,10 @@ Two views of one page:
     app screen   (Live reading in the sidebar)  — pairs with a sender by a channel
                  code, shows the live readings, KPIs, measured vs predicted,
                  alerts and trends, and sends setpoints back.
-    phone        (?device=phone&ch=CODE)        — acts as the plant: a virtual
-                 plant that sends one reading per second, or readings typed in
-                 by hand; receives and applies the setpoints.
+    phone        (?device=phone&ch=CODE)        — acts as the plant: sends one
+                 set of instrument readings per second (the calibrated model at
+                 the phone's settings, 1 % instrument scatter); receives and
+                 applies the setpoints.
 
 Readings and setpoints pass through the store of core/live.py. The edge
 service at the skid (edge/edge_service.py) writes to the same store.
@@ -86,7 +87,7 @@ def render() -> None:
         with b:
             st.markdown(f"**Connect a phone** · channel **{ch}**")
             st.markdown("1. Scan the code with the phone camera (or open the link).\n"
-                        "2. On the phone press **Send readings**.\n"
+                        "2. On the phone press **Start sending**.\n"
                         "3. The readings appear below every second; setpoints go back to the phone.")
             st.code(url, language=None)
             c1, c2 = st.columns(2)
@@ -122,7 +123,7 @@ def _live(ch: str) -> None:
         st.markdown('<span class="lv-badge lv-off">Waiting for readings</span>',
                     unsafe_allow_html=True)
         st.info("No readings on this channel yet. Connect the phone and press "
-                "**Send readings**.")
+                "**Start sending**.")
         return
     last = rds[-1]
     age = time.time() - last["ts"]
@@ -248,61 +249,73 @@ def _setpoints(ch: str) -> None:
 # ---------------------------------------------------------------------
 # phone (the plant)
 # ---------------------------------------------------------------------
+PHONE_CSS = """
+<style>
+header[data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
+.block-container, [data-testid="stMainBlockContainer"] {
+    padding: 1rem 0.9rem 2rem !important; max-width: 520px !important; }
+.ph-top { background: #FBF9F4; border: 1px solid #D7D1C4; border-radius: 12px;
+          padding: 0.75rem 0.9rem; margin-bottom: 0.6rem; }
+.ph-top .t { font-size: 1.05rem; font-weight: 700; }
+.ph-top .s { font-size: 0.82rem; color: #6B6558; }
+.ph-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
+.ph-cell { background: #FBF9F4; border: 1px solid #E2DCCF; border-radius: 9px;
+           padding: 0.45rem 0.6rem; }
+.ph-cell .g { font-size: 0.66rem; font-weight: 600; letter-spacing: 0.05em; color: #C2703A; }
+.ph-cell .v { font-size: 1.1rem; font-weight: 600; line-height: 1.2; }
+.ph-cell .u { font-size: 0.72rem; color: #6B6558; }
+</style>
+"""
+
+
 def _apply(sp: dict) -> None:
     st.session_state["ph_hz"] = float(sp["hz"])
-    st.session_state["ph_k"] = float(min(max(sp["valve_k"], 0.10), 1.00))
+    st.session_state["ph_k"] = round(float(min(max(sp["valve_k"], 0.10), 1.00)), 2)
     L.mark_applied(sp["id"])
 
 
 def render_phone(ch: str) -> None:
-    st.markdown(CSS, unsafe_allow_html=True)
-    st.markdown("### SWRO pilot plant — sender")
-    st.caption(f"Channel **{ch}** · this phone acts as the plant and sends its readings to "
-               "the digital twin.")
+    st.markdown(CSS + PHONE_CSS, unsafe_allow_html=True)
     if not ch:
         st.error("No channel in the link. Open the link shown on the Live reading page.")
         return
-
     for k, v in (("ph_hz", 48.0), ("ph_k", 0.53), ("ph_tds", 37250), ("ph_t", 29.0),
-                 ("ph_foul", 0), ("ph_wear", 0), ("ph_salt", 0), ("ph_noise", 1.0)):
+                 ("ph_run", False)):
         st.session_state.setdefault(k, v)
-    st.toggle("Send readings (every 1 s)", key="ph_run")
-    tab_v, tab_m = st.tabs(["Virtual plant", "Manual readings"])
-    with tab_v:
-        st.slider("Pump drive frequency (Hz)", 40.0, 60.0, step=0.5, key="ph_hz")
-        st.slider("Brine valve resistance K", 0.10, 1.00, step=0.01, key="ph_k")
-        c = st.columns(2)
-        c[0].number_input("Feed TDS (mg/L)", step=250, key="ph_tds")
-        c[1].number_input("Feed temperature (°C)", step=0.5, key="ph_t")
-        with st.expander("Plant condition (what the twin should detect)"):
-            st.slider("Membrane fouling — permeability loss (%)", 0, 60, key="ph_foul")
-            st.slider("Pump wear — extra internal leakage (%)", 0, 500, step=25, key="ph_wear")
-            st.slider("Salt passage increase (%)", 0, 200, step=10, key="ph_salt")
-            st.slider("Instrument noise (%)", 0.0, 3.0, step=0.5, key="ph_noise")
-    with tab_m:
-        st.caption("Type the readings from the plant instruments and send them once.")
-        if "ph_base" not in st.session_state:
-            st.session_state["ph_base"] = L.virtual_reading(
-                L.PlantState(noise_pct=0.0), None)
-        base = st.session_state["ph_base"]
-        vals = {}
-        cols = st.columns(2)
-        for i, (tag, key, label, unit) in enumerate(L.TAGS):
-            vals[key] = cols[i % 2].number_input(f"{tag} {label} ({unit})",
-                                                 value=float(base[key]), key=f"ph_m_{key}",
-                                                 format="%.3f")
-        if st.button("Send this reading", type="primary", width="stretch"):
-            L.send_reading(ch, vals, src="phone (manual)")
-            st.toast("Reading sent.")
+
+    st.markdown(f'<div class="ph-top"><div class="t">SWRO pilot plant</div>'
+                f'<div class="s">Channel {ch} · sends the plant readings to the digital twin '
+                f'every second</div></div>', unsafe_allow_html=True)
+    running = st.session_state["ph_run"]
+    if st.button("■  Stop sending" if running else "▶  Start sending",
+                 type="secondary" if running else "primary", width="stretch"):
+        st.session_state["ph_run"] = not running
+        st.rerun()
+
     _phone_loop(ch)
+
+    with st.expander("Plant settings", expanded=not running):
+        st.slider("Pump frequency (Hz)", 40.0, 60.0, step=0.5, key="ph_hz")
+        st.slider("Brine valve resistance K", 0.10, 1.00, step=0.01, key="ph_k")
+        st.number_input("Feed TDS (mg/L)", step=250, key="ph_tds")
+        st.number_input("Feed temperature (°C)", step=0.5, key="ph_t")
 
 
 def _state() -> L.PlantState:
     g = st.session_state.get
     return L.PlantState(hz=g("ph_hz", 48.0), valve_k=g("ph_k", 0.53),
-                        feed_tds=float(g("ph_tds", 37250)), temperature=float(g("ph_t", 29.0)),
-                        noise_pct=g("ph_noise", 1.0), fouling_pct=g("ph_foul", 0),
-                        pump_wear_pct=g("ph_wear", 0), salt_passage_pct=g("ph_salt", 0))
+                        feed_tds=float(g("ph_tds", 37250)), temperature=float(g("ph_t", 29.0)))
+
+
+def _cells(rd: dict) -> str:
+    out = []
+    for tag, key, label, unit in L.TAGS:
+        v = rd[key]
+        nd = 3 if unit == "m³/h" else 1 if unit in ("µS/cm", "Hz") else 2
+        out.append(f'<div class="ph-cell"><div class="g">{tag}</div>'
+                   f'<div class="v">{v:.{nd}f} <span class="u">{unit}</span></div>'
+                   f'<div class="u">{label}</div></div>')
+    return '<div class="ph-grid">' + "".join(out) + "</div>"
 
 
 @st.fragment(run_every=1.0)
@@ -314,8 +327,8 @@ def _phone_loop(ch: str) -> None:
         sp = sps[0]
         ok, why = L.check_setpoint(sp)
         with st.container(border=True):
-            st.markdown(f"**Setpoint from the twin** — {sp['mode']}: {sp['hz']:.1f} Hz, "
-                        f"K = {sp['valve_k']:.3f}")
+            st.markdown(f"**New setpoint** · {sp['mode']}  \n"
+                        f"{sp['hz']:.1f} Hz · K = {sp['valve_k']:.3f}")
             st.caption(f"Limit check: {why}.")
 
             def _go(sp=sp):
@@ -326,10 +339,8 @@ def _phone_loop(ch: str) -> None:
 
     if st.session_state.get("ph_run"):
         rd = L.virtual_reading(_state())
-        L.send_reading(ch, rd, src="phone (virtual plant)")
+        L.send_reading(ch, rd, src="phone")
         st.markdown('<span class="lv-badge lv-on">● Sending</span>', unsafe_allow_html=True)
-        st.dataframe(pd.DataFrame([{"Tag": t, "Reading": label, "Value": rd[k], "Unit": u}
-                                   for t, k, label, u in L.TAGS]),
-                     hide_index=True, width="stretch")
+        st.markdown(_cells(rd), unsafe_allow_html=True)
     else:
-        st.markdown('<span class="lv-badge lv-off">Paused</span>', unsafe_allow_html=True)
+        st.markdown('<span class="lv-badge lv-off">Stopped</span>', unsafe_allow_html=True)

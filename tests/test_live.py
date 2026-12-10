@@ -12,10 +12,12 @@ def _db(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "DB_PATH", str(tmp_path / "live.db"))
 
 
-def _rows(**dist):
+def _rows(scale=None):
     rng = random.Random(0)
-    rds = [L.virtual_reading(L.PlantState(**dist), rng) for _ in range(10)]
+    rds = [L.virtual_reading(L.PlantState(), rng) for _ in range(10)]
     avg = L.average(rds)
+    if scale:
+        avg = dict(avg, **{k: avg[k] * f for k, f in scale.items()})
     return L.compare(avg, L.predicted_values(L.predict(avg)), L.bands(V.stored())), avg
 
 
@@ -36,14 +38,10 @@ def test_healthy_plant_follows_model():
     assert L.diagnose(rows, avg)[0][0] == "ok"
 
 
-@pytest.mark.parametrize("dist, word", [
-    ({"fouling_pct": 50}, "permeability"),
-    ({"pump_wear_pct": 400}, "Pump delivers less"),
-    ({"salt_passage_pct": 150}, "salt passage"),
-])
-def test_disturbances_are_detected(dist, word):
-    rows, avg = _rows(**dist)
-    assert any(word in m for _, m in L.diagnose(rows, avg))
+def test_low_permeate_reading_raises_alert():
+    rows, avg = _rows(scale={"q_perm": 0.6})
+    assert {r["key"]: r["state"] for r in rows}["q_perm"] == "alert"
+    assert L.diagnose(rows, avg)[0][0] != "ok"
 
 
 def test_setpoint_within_limits():

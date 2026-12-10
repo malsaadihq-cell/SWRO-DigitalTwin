@@ -3,8 +3,9 @@
 The readings follow the instrument list and bus map of the plant design
 (tags PT-101, FT-101, AT-101, PT-201, FT-201, AT-201, FT-301, AIT-301 and the
 pump drive). A sender (the edge service at the skid, or here a phone acting
-as the plant) writes readings to a store; the app reads the store and treats
-each reading as the plant:
+as the plant: the calibrated model at the phone's settings, with 1 %
+instrument scatter) writes readings to a store; the app reads the store and
+treats each reading as the plant:
 
     reading → derived values and KPIs → model at the same inputs →
     measured vs predicted → alerts → setpoints back to the sender
@@ -141,40 +142,31 @@ def mark_applied(sp_id: int) -> None:
 # ---------------------------------------------------------------------
 # Virtual plant (the phone acting as the plant)
 # ---------------------------------------------------------------------
+NOISE_PCT = 1.0                   # instrument scatter added to each reading, 1 σ, %
+
+
 @dataclasses.dataclass
 class PlantState:
     hz: float = 48.0
     valve_k: float = 0.53           # ≈ Balanced setpoint at the median feed
     feed_tds: float = 37250.0
     temperature: float = 29.0
-    noise_pct: float = 1.0          # measurement noise, 1 σ, % of reading
-    fouling_pct: float = 0.0        # water permeability loss, %
-    pump_wear_pct: float = 0.0      # extra pump leakage, %
-    salt_passage_pct: float = 0.0   # extra salt passage, %
 
 
 def plant_solve(ps: PlantState) -> S.SystemResult:
-    """Solve the plant with the disturbances applied (the 'real' plant of the simulation)."""
+    """The plant of the simulation: the calibrated model at the sender's settings."""
     with LOCK:
-        cal = C.current()
-        kw25 = membrane.KW25
-        try:
-            C.use(dataclasses.replace(cal, leak_coeff=cal.leak_coeff * (1 + ps.pump_wear_pct / 100)))
-            membrane.KW25 = kw25 * (1 - ps.fouling_pct / 100)
-            return S.simulate(ps.hz, ps.valve_k, ps.feed_tds, ps.temperature,
-                              salt_passage=1 + ps.salt_passage_pct / 100)
-        finally:
-            membrane.KW25 = kw25
-            C.use(cal)
+        return S.simulate(ps.hz, ps.valve_k, ps.feed_tds, ps.temperature)
 
 
-def virtual_reading(ps: PlantState, rng: random.Random | None = None) -> dict:
-    """One set of instrument readings from the virtual plant, with noise."""
+def virtual_reading(ps: PlantState, rng: random.Random | None = None,
+                    noise_pct: float = NOISE_PCT) -> dict:
+    """One set of instrument readings from the virtual plant, with instrument scatter."""
     rng = rng or random
     r = plant_solve(ps)
 
     def n(x):
-        return x * (1 + rng.gauss(0, ps.noise_pct / 100))
+        return x * (1 + rng.gauss(0, noise_pct / 100))
 
     return {
         "hz": round(ps.hz, 1),
@@ -185,7 +177,7 @@ def virtual_reading(ps: PlantState, rng: random.Random | None = None) -> dict:
         "q_brine": round(n(r.brine_flow), 3),
         "q_perm": round(n(r.permeate_flow), 4),
         "ec_feed": round(n(ps.feed_tds / K_FEED / 1000), 2),
-        "t_feed": round(ps.temperature + rng.gauss(0, 0.05), 2),
+        "t_feed": round(ps.temperature + rng.gauss(0, 0.05 * noise_pct), 2),
         "ec_brine": round(n(r.brine_tds / K_BRINE / 1000), 2),
         "ec_perm": round(n(r.permeate_tds / K_PERM), 1),
     }
